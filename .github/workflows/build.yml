@@ -30,6 +30,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Don't request the obsolete "tools" package; AGP downloads the
+          # required platform/build-tools automatically (licenses accepted here).
+          packages: ''
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
