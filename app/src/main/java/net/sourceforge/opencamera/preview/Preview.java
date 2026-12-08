@@ -292,6 +292,9 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
     private FocusDamper focus_damper; // S21FE: smooths/ramps manual focus distance changes to protect the lens actuator
     private float cine_focus_distance_a = -1.0f; // S21FE cinematic rack-focus point A (diopters, -1 == not set)
     private float cine_focus_distance_b = -1.0f; // S21FE cinematic rack-focus point B (diopters, -1 == not set)
+    private long last_track_af_time; // S21FE tracking AF: last time focus was re-pointed to a face
+    private float last_track_af_x = -2000.0f; // S21FE tracking AF: last tracked face centre (camera coords)
+    private float last_track_af_y = -2000.0f;
     private boolean touch_was_multitouch;
     private float touch_orig_x;
     private float touch_orig_y;
@@ -2595,6 +2598,16 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
             this.faces_detected = null;
             if( this.supports_face_detection ) {
                 this.using_face_detection = applicationInterface.getFaceDetectionPref();
+                if( !this.using_face_detection ) {
+                    // S21FE: tracking AF relies on face detection, so turn it on implicitly when enabled
+                    try {
+                        if( android.preference.PreferenceManager.getDefaultSharedPreferences(getContext())
+                                .getBoolean(net.sourceforge.opencamera.PreferenceKeys.TrackingAFPreferenceKey, false) )
+                            this.using_face_detection = true;
+                    }
+                    catch(Exception ignored) {
+                    }
+                }
             }
             else {
                 this.using_face_detection = false;
@@ -2643,6 +2656,8 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                                     faces_detected = new CameraController.Face[faces.length];
                                 }
                                 System.arraycopy(faces, 0, faces_detected, 0, faces.length);
+
+                                trackFaceFocus(faces); // S21FE: follow the subject with focus if tracking AF is on
                             }
                         });
                     }
@@ -4648,6 +4663,61 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
 
     public long getSettingTargetFocusDistanceTime() {
         return this.focus_set_for_target_distance_ms;
+    }
+
+    /** S21FE tracking autofocus: keep focus/metering locked onto the largest detected face so a
+     *  moving subject stays sharp (ideal for filming). Updates are throttled with a movement
+     *  threshold and a minimum interval, so the lens follows the subject smoothly instead of
+     *  hunting on every frame. Works with an auto/continuous focus mode; needs face detection,
+     *  which is enabled implicitly when tracking AF is turned on. */
+    private void trackFaceFocus(CameraController.Face[] faces) {
+        if( camera_controller == null || faces == null || faces.length == 0 )
+            return;
+        boolean tracking;
+        try {
+            tracking = android.preference.PreferenceManager.getDefaultSharedPreferences(getContext())
+                    .getBoolean(net.sourceforge.opencamera.PreferenceKeys.TrackingAFPreferenceKey, false);
+        }
+        catch(Exception e) {
+            tracking = false;
+        }
+        if( !tracking )
+            return;
+        // pick the largest (usually closest / main) face
+        CameraController.Face best = null;
+        int best_area = -1;
+        for(CameraController.Face face : faces) {
+            int area = face.rect.width() * face.rect.height();
+            if( area > best_area ) {
+                best_area = area;
+                best = face;
+            }
+        }
+        if( best == null )
+            return;
+        float cx = best.rect.centerX();
+        float cy = best.rect.centerY();
+        long now = System.currentTimeMillis();
+        float moved = Math.abs(cx - last_track_af_x) + Math.abs(cy - last_track_af_y);
+        // Hysteresis: only re-point AF if the subject moved enough (and refresh at least every 2s),
+        // and never more often than every 400ms - follows the subject while sparing the focus
+        // mechanism from constant micro-adjustments.
+        if( moved < 120.0f && (now - last_track_af_time) < 2000 )
+            return;
+        if( (now - last_track_af_time) < 400 )
+            return;
+        ArrayList<CameraController.Area> areas = getAreas(cx, cy);
+        if( camera_controller.setFocusAndMeteringArea(areas) ) {
+            has_focus_area = true;
+            focus_area_time = now;
+            focus_camera_x = cx;
+            focus_camera_y = cy;
+            last_track_af_x = cx;
+            last_track_af_y = cy;
+            last_track_af_time = now;
+            if( MyDebug.LOG )
+                Log.d(TAG, "tracking AF re-pointed to face at " + cx + ", " + cy);
+        }
     }
 
     /** S21FE: edge-strength threshold for focus peaking, derived from the user's sensitivity
