@@ -2915,8 +2915,10 @@ public class DrawPreview {
         int ui_rotation = preview.getUIRotation();
 
         // set up preview bitmaps (histogram etc)
-        boolean want_preview_bitmap = want_histogram || want_zebra_stripes || want_focus_peaking || want_pre_shots;
-        boolean use_preview_bitmap_small = want_histogram || want_zebra_stripes || want_focus_peaking;
+        // S21FE: tap-to-track also needs the small preview bitmap (it runs patch matching on it)
+        boolean want_object_tracking = preview.isObjectTrackingEnabled();
+        boolean want_preview_bitmap = want_histogram || want_zebra_stripes || want_focus_peaking || want_pre_shots || want_object_tracking;
+        boolean use_preview_bitmap_small = want_histogram || want_zebra_stripes || want_focus_peaking || want_object_tracking;
         boolean use_preview_bitmap_full = want_pre_shots;
         if( want_preview_bitmap != preview.isPreviewBitmapEnabled() || use_preview_bitmap_small != preview.usePreviewBitmapSmall() || use_preview_bitmap_full != preview.usePreviewBitmapFull() ) {
             if( want_preview_bitmap ) {

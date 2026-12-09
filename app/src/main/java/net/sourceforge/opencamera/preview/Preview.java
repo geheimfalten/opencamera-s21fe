@@ -295,6 +295,10 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
     private long last_track_af_time; // S21FE tracking AF: last time focus was re-pointed to a face
     private float last_track_af_x = -2000.0f; // S21FE tracking AF: last tracked face centre (camera coords)
     private float last_track_af_y = -2000.0f;
+    private final ObjectTracker object_tracker = new ObjectTracker(); // S21FE tap-to-track (Magic-Lantern-style patch tracking)
+    private boolean object_track_pending; // S21FE: a tap requested (re)starting the tracker; template is grabbed on the next frame
+    private float object_track_pending_view_x, object_track_pending_view_y; // S21FE: tap location (view coords) awaiting template capture
+    private long last_obj_track_time; // S21FE: last time focus was re-pointed by the object tracker
     private boolean touch_was_multitouch;
     private float touch_orig_x;
     private float touch_orig_y;
@@ -727,6 +731,19 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         cancelAutoFocus();
 
         boolean touch_capture = applicationInterface.getTouchCapturePref();
+
+        // S21FE: Magic-Lantern-style tap-to-track. A single tap (re)acquires the subject under the
+        // finger; a double tap stops tracking. Handled before the normal touch-to-focus so that the
+        // tracker drives the focus/metering area from here on.
+        if( camera_controller != null && isObjectTrackingEnabled() && !was_paused && !touch_capture && !camera_controller.isCameraExtension() ) {
+            if( clear_focus_areas && object_tracker.isActive() ) {
+                stopObjectTracking();
+            }
+            else {
+                requestObjectTrackAt(event.getX(), event.getY());
+            }
+            // still fall through to trigger an autofocus at the new point
+        }
 
         // don't set focus areas on touch if the user is touching to unpause!
         // similarly if doing single touch to capture (we go straight to taking a photo)
@@ -1461,6 +1478,8 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         removePendingContinuousFocusReset();
         if( focus_damper != null )
             focus_damper.reset(); // S21FE: cancel any in-progress focus ramp before the camera goes away
+        object_track_pending = false;
+        object_tracker.stop(); // S21FE: drop any tracked subject when the camera goes away
         ring_buffer.flush(); // so we flush e.g. when switching cameras
         has_focus_area = false;
         focus_area_time = -1;
@@ -4717,6 +4736,110 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
             last_track_af_time = now;
             if( MyDebug.LOG )
                 Log.d(TAG, "tracking AF re-pointed to face at " + cx + ", " + cy);
+        }
+    }
+
+    /** S21FE: whether Magic-Lantern-style tap-to-track is enabled in preferences. */
+    public boolean isObjectTrackingEnabled() {
+        try {
+            return android.preference.PreferenceManager.getDefaultSharedPreferences(getContext())
+                    .getBoolean(net.sourceforge.opencamera.PreferenceKeys.TapToTrackPreferenceKey, false);
+        }
+        catch(Exception e) {
+            return false;
+        }
+    }
+
+    public ObjectTracker getObjectTracker() {
+        return object_tracker;
+    }
+
+    /** S21FE: whether we currently have an active tracked subject (or a tap waiting to be
+     *  acquired on the next frame). Used to keep the small preview bitmap refreshing. */
+    public boolean isObjectTrackingActive() {
+        return object_track_pending || object_tracker.isActive();
+    }
+
+    /** S21FE: request the tracker to (re)acquire a subject at the given view (screen) coordinates.
+     *  The template is captured on the next preview-bitmap frame (which has the image data). */
+    public void requestObjectTrackAt(float view_x, float view_y) {
+        this.object_track_pending_view_x = view_x;
+        this.object_track_pending_view_y = view_y;
+        this.object_track_pending = true;
+        if( MyDebug.LOG )
+            Log.d(TAG, "requested object track at view " + view_x + ", " + view_y);
+    }
+
+    /** S21FE: stop tracking and release the focus area. */
+    public void stopObjectTracking() {
+        object_track_pending = false;
+        if( object_tracker.isActive() ) {
+            object_tracker.stop();
+            clearFocusAreas();
+            if( MyDebug.LOG )
+                Log.d(TAG, "object tracking stopped");
+        }
+    }
+
+    /** S21FE: matrix mapping a point in preview-bitmap pixel space (natural orientation,
+     *  downscaled - as produced by TextureView.getBitmap()) to view/TextureView coordinates.
+     *  Mirrors the rotate(-displayRotation)+scale that DrawPreview applies to the focus-peaking
+     *  bitmap, so tracker positions line up with where the user sees the subject. */
+    public Matrix getPreviewBitmapToViewMatrix(int bitmap_w, int bitmap_h) {
+        int rotation = getDisplayRotationDegrees(false);
+        Matrix m = new Matrix();
+        m.postRotate(-rotation);
+        RectF bounds = new RectF(0, 0, bitmap_w, bitmap_h);
+        m.mapRect(bounds);
+        m.postTranslate(-bounds.left, -bounds.top);
+        // bounds now has the rotated (display-oriented) dimensions; scale it to fill the view
+        float rot_w = bounds.width();
+        float rot_h = bounds.height();
+        if( rot_w > 0 && rot_h > 0 && textureview_w > 0 && textureview_h > 0 ) {
+            m.postScale(textureview_w / rot_w, textureview_h / rot_h);
+        }
+        return m;
+    }
+
+    /** S21FE: convert a preview-bitmap point to camera coordinates [-1000,1000] (as getAreas()
+     *  expects), going via view coordinates and the existing preview->camera matrix. */
+    public float[] previewBitmapPointToCamera(float bx, float by, int bitmap_w, int bitmap_h) {
+        float[] pt = {bx, by};
+        getPreviewBitmapToViewMatrix(bitmap_w, bitmap_h).mapPoints(pt); // -> view coords
+        calculatePreviewToCameraMatrix();
+        preview_to_camera_matrix.mapPoints(pt); // -> camera coords
+        return pt;
+    }
+
+    /** S21FE: called on the UI thread after the background task has located the tracked
+     *  subject this frame. Re-points focus/metering, throttled to spare the focus mechanism
+     *  (same hysteresis philosophy as face tracking and the focus damper). */
+    void applyObjectTrackResult(float bx, float by, int bitmap_w, int bitmap_h) {
+        if( camera_controller == null )
+            return;
+        float[] cam = previewBitmapPointToCamera(bx, by, bitmap_w, bitmap_h);
+        float cx = cam[0];
+        float cy = cam[1];
+        long now = System.currentTimeMillis();
+        float moved = Math.abs(cx - last_track_af_x) + Math.abs(cy - last_track_af_y);
+        // never re-point more often than every 300ms; if fairly static, refresh at most every 2s
+        if( (now - last_obj_track_time) < 300 )
+            return;
+        if( moved < 90.0f && (now - last_obj_track_time) < 2000 )
+            return;
+        if( cx < -1000.0f || cx > 1000.0f || cy < -1000.0f || cy > 1000.0f )
+            return;
+        ArrayList<CameraController.Area> areas = getAreas(cx, cy);
+        if( camera_controller.setFocusAndMeteringArea(areas) ) {
+            has_focus_area = true;
+            focus_area_time = now;
+            focus_camera_x = cx;
+            focus_camera_y = cy;
+            last_track_af_x = cx;
+            last_track_af_y = cy;
+            last_obj_track_time = now;
+            if( MyDebug.LOG )
+                Log.d(TAG, "object tracking re-pointed AF to " + cx + ", " + cy);
         }
     }
 
@@ -8933,6 +9056,10 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         Bitmap new_zebra_stripes_bitmap;
         Bitmap new_focus_peaking_bitmap;
         Bitmap preview_bitmap_full_copy;
+        // S21FE tap-to-track: tracked subject centre (preview-bitmap pixels) found this frame
+        boolean object_track_valid;
+        float object_track_bx, object_track_by;
+        int object_track_bw, object_track_bh;
     }
 
     // use static class, and WeakReferences, to avoid memory leaks: https://stackoverflow.com/questions/44309241/warning-this-asynctask-class-should-be-static-or-leaks-might-occur/46166223
@@ -9021,6 +9148,32 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
 
                 if( MyDebug.LOG )
                     Log.d(TAG, "time after createFromBitmap: " + (System.currentTimeMillis() - debug_time));
+
+                // S21FE tap-to-track: (re)acquire a tapped subject, then search this frame for it.
+                if( preview_bitmap != null ) {
+                    ObjectTracker tracker = preview.object_tracker;
+                    if( preview.object_track_pending ) {
+                        preview.object_track_pending = false;
+                        // map the tap (view coords) back to preview-bitmap pixel space
+                        float[] pt = {preview.object_track_pending_view_x, preview.object_track_pending_view_y};
+                        Matrix to_view = preview.getPreviewBitmapToViewMatrix(preview_bitmap.getWidth(), preview_bitmap.getHeight());
+                        Matrix to_bitmap = new Matrix();
+                        if( to_view.invert(to_bitmap) ) {
+                            to_bitmap.mapPoints(pt);
+                            tracker.start(preview_bitmap, pt[0], pt[1]);
+                        }
+                    }
+                    if( tracker.isActive() ) {
+                        boolean found = tracker.update(preview_bitmap);
+                        if( found ) {
+                            result.object_track_valid = true;
+                            result.object_track_bx = tracker.getCenterX();
+                            result.object_track_by = tracker.getCenterY();
+                            result.object_track_bw = preview_bitmap.getWidth();
+                            result.object_track_bh = preview_bitmap.getHeight();
+                        }
+                    }
+                }
 
                 if( update_histogram && preview_bitmap != null ) {
                     if( MyDebug.LOG )
@@ -9207,6 +9360,10 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                 }
             }
 
+            if( result.object_track_valid ) {
+                preview.applyObjectTrackResult(result.object_track_bx, result.object_track_by, result.object_track_bw, result.object_track_bh);
+            }
+
             preview.refreshPreviewBitmapTask = null;
 
             if( MyDebug.LOG )
@@ -9231,7 +9388,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         final int refresh_histogram_rate_ms = 200;
         // if want_pre_shots==true, this should take priority over other options as it affects the interval between the pre-shots
         // but the value shouldn't be too long, as then zebra stripes or focus peaking (if they are enabled) would be too jerky
-        final long refresh_time = want_pre_shots ? preshot_interval_ms : (want_zebra_stripes || want_focus_peaking) ? 83 : refresh_histogram_rate_ms;
+        final long refresh_time = want_pre_shots ? preshot_interval_ms : (want_zebra_stripes || want_focus_peaking || isObjectTrackingActive()) ? 83 : refresh_histogram_rate_ms;
         long time_now = System.currentTimeMillis();
         if( want_preview_bitmap &&
                 ( ( use_preview_bitmap_small && preview_bitmap != null ) || ( use_preview_bitmap_full && preview_bitmap_full_w != -1 && preview_bitmap_full_h != -1 ) )

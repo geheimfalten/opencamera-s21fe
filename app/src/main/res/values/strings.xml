@@ -1122,6 +1122,8 @@
     <string name="focus_pull_speed_epic">Epic (5 s)</string>
     <string name="preference_tracking_af">Tracking autofocus (faces)</string>
     <string name="preference_tracking_af_summary">Keep focus locked onto the largest detected face and follow it smoothly as it moves - great for filming people. Enables face detection; works best with an auto/continuous focus mode.</string>
+    <string name="preference_tap_to_track">Tap-to-track focus (any subject)</string>
+    <string name="preference_tap_to_track_summary">Tap any subject (not just faces) to lock focus onto it; the focus follows it as it moves, using lightweight patch matching (in the spirit of Magic Lantern). Double-tap to stop. Best with an auto/continuous focus mode; loses fast or hidden subjects - just tap again.</string>
     <string name="cine_rack_focus">Rack focus (A/B)</string>
     <string name="cine_set_a">Set A</string>
     <string name="cine_rack_a">Pull → A</string>
