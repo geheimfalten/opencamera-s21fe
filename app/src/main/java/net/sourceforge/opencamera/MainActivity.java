@@ -172,6 +172,16 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     public static volatile Insets test_cutout_insets; // test insets for WindowInsets.Type.displayCutout()
 
     private final ToastBoxer switch_video_toast = new ToastBoxer();
+    // S21FE: shutter 1-second hold -> start video
+    private final Handler shutter_hold_handler = new Handler(Looper.getMainLooper());
+    private boolean shutter_hold_triggered;
+    private final Runnable shutter_hold_runnable = new Runnable() {
+        @Override
+        public void run() {
+            shutter_hold_triggered = true;
+            startVideoHold();
+        }
+    };
     private final ToastBoxer screen_locked_toast = new ToastBoxer();
     private final ToastBoxer changed_auto_stabilise_toast = new ToastBoxer();
     private final ToastBoxer audio_control_toast = new ToastBoxer();
@@ -484,6 +494,11 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         takePhotoButton.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
+                // S21FE: in the clean UI, the shutter's own 1-second hold starts video, so don't let
+                // the framework long-press (fast burst) consume the gesture or suppress the click.
+                if( isCleanUI() ) {
+                    return false;
+                }
                 if( !allowLongPress() ) {
                     // return false, so a regular click will still be triggered when the user releases the touch
                     return false;
@@ -500,12 +515,26 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             @SuppressLint("ClickableViewAccessibility")
             @Override
             public boolean onTouch(View view, MotionEvent motionEvent) {
-                if( motionEvent.getAction() == MotionEvent.ACTION_UP ) {
+                int action = motionEvent.getAction();
+                if( action == MotionEvent.ACTION_DOWN && isCleanUI() ) {
+                    // S21FE: start a 1-second timer; if the user keeps holding, start video.
+                    shutter_hold_triggered = false;
+                    shutter_hold_handler.removeCallbacks(shutter_hold_runnable);
+                    shutter_hold_handler.postDelayed(shutter_hold_runnable, 1000);
+                }
+                if( action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ) {
                     if( MyDebug.LOG )
                         Log.d(TAG, "takePhotoButton ACTION_UP");
+                    shutter_hold_handler.removeCallbacks(shutter_hold_runnable);
                     takePhotoButtonLongClickCancelled();
                     if( MyDebug.LOG )
                         Log.d(TAG, "takePhotoButton ACTION_UP done");
+                    // S21FE: if the 1-second hold already started video, swallow the release so it
+                    // doesn't also fire a photo click.
+                    if( shutter_hold_triggered ) {
+                        shutter_hold_triggered = false;
+                        return true;
+                    }
                 }
                 return false;
             }
@@ -739,6 +768,61 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     private boolean allowLongPress() {
         SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
         return sharedPreferences.getBoolean(PreferenceKeys.AllowLongPressPreferenceKey, true);
+    }
+
+    /** S21FE: whether the minimal clean-slate camera UI (Auto/Pro) is active. Default on. */
+    public boolean isCleanUI() {
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        return sharedPreferences.getBoolean(PreferenceKeys.CleanUIPreferenceKey, true);
+    }
+
+    /** S21FE: called when the shutter has been held for 1 second - start video recording,
+     *  switching into video mode first if needed. A tap on the shutter while recording stops it. */
+    private void startVideoHold() {
+        if( MyDebug.LOG )
+            Log.d(TAG, "startVideoHold");
+        if( preview == null || preview.isVideoRecording() )
+            return;
+        if( preview.isVideo() ) {
+            // already in video mode - just start recording
+            takePicture(false);
+        }
+        else {
+            // switch to video mode, then start recording once the camera is ready again
+            clickedSwitchVideo(null);
+            startRecordingWhenReady(0);
+        }
+    }
+
+    /** S21FE: switching photo<->video reopens the camera asynchronously, so poll briefly until the
+     *  camera is ready in video mode, then start recording. */
+    private void startRecordingWhenReady(final int tries) {
+        shutter_hold_handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if( preview == null )
+                    return;
+                if( preview.isVideo() && preview.getCameraController() != null && !preview.isVideoRecording() ) {
+                    takePicture(false);
+                }
+                else if( tries < 15 ) {
+                    startRecordingWhenReady(tries + 1);
+                }
+            }
+        }, 200);
+    }
+
+    /** S21FE: after a recording is stopped by a shutter tap, return to photo mode so the next tap
+     *  takes a photo again (hold re-enters video). */
+    private void scheduleReturnToPhotoMode() {
+        shutter_hold_handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if( preview != null && preview.isVideo() && !preview.isVideoRecording() ) {
+                    clickedSwitchVideo(null);
+                }
+            }
+        }, 900);
     }
 
     /* This method sets the preference defaults which are set specific for a particular device.
@@ -1832,7 +1916,11 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     public void clickedTakePhoto(View view) {
         if( MyDebug.LOG )
             Log.d(TAG, "clickedTakePhoto");
+        // S21FE clean UI: a tap while recording stops the video and returns to photo mode.
+        boolean was_recording = isCleanUI() && preview != null && preview.isVideoRecording();
         this.takePicture(false);
+        if( was_recording )
+            scheduleReturnToPhotoMode();
     }
 
     /** User has clicked button to take a photo snapshot whilst video recording.

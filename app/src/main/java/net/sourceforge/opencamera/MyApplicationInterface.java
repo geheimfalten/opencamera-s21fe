@@ -1173,9 +1173,9 @@ public class MyApplicationInterface extends BasicApplicationInterface {
 
     @Override
     public boolean getShutterSoundPref() {
-        if( getPhotoMode() == PhotoMode.Panorama )
-            return false;
-        return sharedPreferences.getBoolean(PreferenceKeys.ShutterSoundPreferenceKey, true);
+        // S21FE: standard tones removed entirely - no shutter click and (via enableShutterSound on
+        // Camera2) no video start/stop beep, regardless of the preference.
+        return false;
     }
 
     @Override
@@ -2978,7 +2978,9 @@ public class MyApplicationInterface extends BasicApplicationInterface {
             Log.d(TAG, "timerBeep()");
             Log.d(TAG, "remaining_time: " + remaining_time);
         }
-        if( sharedPreferences.getBoolean(PreferenceKeys.TimerBeepPreferenceKey, true) ) {
+        // S21FE: standard tones removed entirely - no timer countdown beep.
+        //noinspection ConstantConditions
+        if( false && sharedPreferences.getBoolean(PreferenceKeys.TimerBeepPreferenceKey, true) ) {
             if( MyDebug.LOG )
                 Log.d(TAG, "play beep!");
             boolean is_last = remaining_time <= 1000;

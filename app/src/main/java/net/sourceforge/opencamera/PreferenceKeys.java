@@ -132,6 +132,8 @@ public class PreferenceKeys {
     public static final String FocusPullSpeedPreferenceKey = "preference_focus_pull_speed"; // A/B rack focus pull duration in ms (String)
     public static final String TrackingAFPreferenceKey = "preference_tracking_af"; // follow the largest detected face with focus/metering
     public static final String TapToTrackPreferenceKey = "preference_tap_to_track"; // Magic-Lantern-style tap-to-track: follow a tapped subject via patch matching
+    public static final String CleanUIPreferenceKey = "preference_clean_ui"; // S21FE minimal clean-slate camera UI (Auto/Pro); default on
+    public static final String CleanUIModePreferenceKey = "preference_clean_ui_mode"; // "auto" or "pro"
 
     public static final String AutoStabilisePreferenceKey = "preference_auto_stabilise";
 
