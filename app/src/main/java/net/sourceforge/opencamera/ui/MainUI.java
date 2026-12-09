@@ -1414,6 +1414,27 @@ public class MainUI {
                     addIconsPanel(buttons_permanent);
                     layoutTopIconsPanelSize(buttons_permanent);
                 }
+
+                // S21FE clean UI: hide all the standard on-screen clutter, keeping only the
+                // settings gear, the shutter and the gallery. Show the Auto/PRO mode switch.
+                if( main_activity.isCleanUI() ) {
+                    switchCameraButton.setVisibility(View.GONE);
+                    switchMultiCameraButton.setVisibility(View.GONE);
+                    switchVideoButton.setVisibility(View.GONE);
+                    exposureButton.setVisibility(View.GONE);
+                    popupButton.setVisibility(View.GONE);
+                    onScreenIcons.setVisibility(View.GONE, View.GONE);
+                    View modeSwitch = main_activity.findViewById(R.id.clean_mode_switch);
+                    if( modeSwitch != null ) {
+                        modeSwitch.setVisibility(visibility);
+                        ((android.widget.TextView)modeSwitch).setText(main_activity.isCleanUIPro() ? "PRO" : "Auto");
+                    }
+                }
+                else {
+                    View modeSwitch = main_activity.findViewById(R.id.clean_mode_switch);
+                    if( modeSwitch != null )
+                        modeSwitch.setVisibility(View.GONE);
+                }
             }
         });
     }

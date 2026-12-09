@@ -2897,6 +2897,35 @@ public class DrawPreview {
         return camera_controller != null && taking_picture && !front_screen_flash && take_photo_border_pref;
     }
 
+    /** S21FE clean UI (Auto mode): draw a simple corner-bracket focus reticle in the centre. */
+    private void drawCleanUIReticle(Canvas canvas) {
+        if( !main_activity.isCleanUI() || main_activity.isCleanUIPro() )
+            return;
+        Preview preview = main_activity.getPreview();
+        if( preview.getCameraController() == null || preview.isVideoRecording() )
+            return;
+        float cx = canvas.getWidth()/2.0f;
+        float cy = canvas.getHeight()/2.0f;
+        float scale = getContext().getResources().getDisplayMetrics().density;
+        float half = 42 * scale;
+        float len = 16 * scale;
+        p.setStyle(Paint.Style.STROKE);
+        p.setColor(Color.WHITE);
+        p.setStrokeWidth(2.0f * scale);
+        p.setAlpha(200);
+        canvas.drawLine(cx-half, cy-half, cx-half+len, cy-half, p);
+        canvas.drawLine(cx-half, cy-half, cx-half, cy-half+len, p);
+        canvas.drawLine(cx+half, cy-half, cx+half-len, cy-half, p);
+        canvas.drawLine(cx+half, cy-half, cx+half, cy-half+len, p);
+        canvas.drawLine(cx-half, cy+half, cx-half+len, cy+half, p);
+        canvas.drawLine(cx-half, cy+half, cx-half, cy+half-len, p);
+        canvas.drawLine(cx+half, cy+half, cx+half-len, cy+half, p);
+        canvas.drawLine(cx+half, cy+half, cx+half, cy+half-len, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setAlpha(255);
+        p.setStrokeWidth(0);
+    }
+
     public void onDrawPreview(Canvas canvas) {
 		/*if( MyDebug.LOG )
 			Log.d(TAG, "onDrawPreview");*/
@@ -2913,6 +2942,8 @@ public class DrawPreview {
         Preview preview = main_activity.getPreview();
         CameraController camera_controller = preview.getCameraController();
         int ui_rotation = preview.getUIRotation();
+
+        drawCleanUIReticle(canvas); // S21FE clean UI auto-mode reticle
 
         // set up preview bitmaps (histogram etc)
         // S21FE: tap-to-track also needs the small preview bitmap (it runs patch matching on it)

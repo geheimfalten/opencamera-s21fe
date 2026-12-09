@@ -776,6 +776,57 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         return sharedPreferences.getBoolean(PreferenceKeys.CleanUIPreferenceKey, true);
     }
 
+    /** S21FE: current clean-UI mode, "auto" or "pro". */
+    public String getCleanUIMode() {
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        return sharedPreferences.getString(PreferenceKeys.CleanUIModePreferenceKey, "auto");
+    }
+
+    public boolean isCleanUIPro() {
+        return "pro".equals(getCleanUIMode());
+    }
+
+    /** S21FE: user tapped the Auto/PRO switch - toggle the mode and apply it. */
+    public void clickedCleanModeSwitch(View view) {
+        if( MyDebug.LOG )
+            Log.d(TAG, "clickedCleanModeSwitch");
+        String new_mode = isCleanUIPro() ? "auto" : "pro";
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        sharedPreferences.edit().putString(PreferenceKeys.CleanUIModePreferenceKey, new_mode).apply();
+        applyCleanUIMode();
+        updateCleanModeSwitchLabel();
+        if( applicationInterface != null && applicationInterface.getDrawPreview() != null )
+            applicationInterface.getDrawPreview().updateSettings();
+    }
+
+    /** S21FE: update the Auto/PRO label text. */
+    public void updateCleanModeSwitchLabel() {
+        TextView label = findViewById(R.id.clean_mode_switch);
+        if( label != null )
+            label.setText(isCleanUIPro() ? "PRO" : "Auto");
+    }
+
+    /** S21FE: apply the focus behaviour for the current clean-UI mode.
+     *  Auto -> continuous/auto focus. Pro -> the S21 FE's manual focus (routed through FocusDamper). */
+    public void applyCleanUIMode() {
+        if( preview == null || preview.getCameraController() == null )
+            return;
+        String current = preview.getCurrentFocusValue();
+        if( isCleanUIPro() ) {
+            if( preview.supportsFocus() && current != null && !current.equals("focus_mode_manual2") ) {
+                preview.updateFocus("focus_mode_manual2", false, true);
+            }
+        }
+        else {
+            // Auto: prefer continuous, else basic auto
+            if( preview.supportsFocus() && current != null && current.equals("focus_mode_manual2") ) {
+                String target = preview.getSupportedFocusValues() != null && preview.getSupportedFocusValues().contains("focus_mode_continuous_picture")
+                        ? "focus_mode_continuous_picture" : "focus_mode_auto";
+                preview.updateFocus(target, false, true);
+            }
+        }
+    }
+
     /** S21FE: called when the shutter has been held for 1 second - start video recording,
      *  switching into video mode first if needed. A tap on the shutter while recording stops it. */
     private void startVideoHold() {
@@ -5561,6 +5612,13 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             push_switched_camera = false;
             View switchCameraButton = findViewById(R.id.switch_camera);
             switchCameraButton.animate().rotationBy(180).setDuration(250).setInterpolator(new AccelerateDecelerateInterpolator()).start();
+        }
+
+        // S21FE clean UI: apply the Auto/Pro focus behaviour and update the mode label once the
+        // camera is set up.
+        if( isCleanUI() ) {
+            updateCleanModeSwitchLabel();
+            applyCleanUIMode();
         }
     }
 
