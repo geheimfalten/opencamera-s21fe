@@ -9105,7 +9105,6 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         int [] new_histogram;
         Bitmap new_zebra_stripes_bitmap;
         Bitmap new_focus_peaking_bitmap;
-        Bitmap new_aug_plane; // S21FE AUG focus edges
         Bitmap preview_bitmap_full_copy;
         // S21FE tap-to-track: tracked subject centre (preview-bitmap pixels) found this frame
         boolean object_track_valid;
@@ -9223,21 +9222,6 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                             result.object_track_bw = preview_bitmap.getWidth();
                             result.object_track_bh = preview_bitmap.getHeight();
                         }
-                    }
-                }
-
-                if( preview.aug_focus.isEnabled() && preview.aug_focus.wantEdges() && preview_bitmap != null ) {
-                    // S21FE AUG: edges from a frame at twice the small bitmap's resolution, only while focusing
-                    Bitmap frame = textureView.getBitmap(preview_bitmap.getWidth() * 2, preview_bitmap.getHeight() * 2);
-                    Bitmap grid = frame != null ? preview.aug_focus.computeEdges(frame) : null;
-                    if( frame != null )
-                        frame.recycle();
-                    if( grid != null ) {
-                        Matrix matrix = new Matrix();
-                        matrix.postRotate(-preview.getDisplayRotationDegrees(false));
-                        result.new_aug_plane = Bitmap.createBitmap(grid, 0, 0, grid.getWidth(), grid.getHeight(), matrix, false);
-                        if( result.new_aug_plane != grid )
-                            grid.recycle();
                     }
                 }
 
@@ -9425,9 +9409,6 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                     preview.ring_buffer.add(result.preview_bitmap_full_copy);
                 }
             }
-
-            if( result.new_aug_plane != null )
-                preview.aug_focus.setPlane(result.new_aug_plane);
 
             if( result.object_track_valid ) {
                 preview.applyObjectTrackResult(result.object_track_bx, result.object_track_by, result.object_track_bw, result.object_track_bh);

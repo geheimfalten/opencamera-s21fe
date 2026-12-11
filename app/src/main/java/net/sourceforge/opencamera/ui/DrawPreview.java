@@ -3137,17 +3137,6 @@ public class DrawPreview {
                 canvas.drawBitmap(zebra_stripes_bitmap, last_image_matrix, p);
             }
 
-            // S21FE AUG: thin in-focus edges in one muted colour, only while focusing
-            Bitmap aug_plane = preview.getAugFocus().getPlane();
-            if( aug_plane != null && !aug_plane.isRecycled() ) {
-                setLastImageMatrix(canvas, aug_plane, 0, false);
-                p.setFilterBitmap(true);
-                p.setAlpha(preview.getAugFocus().getPlaneAlpha());
-                canvas.drawBitmap(aug_plane, last_image_matrix, p);
-                p.setFilterBitmap(false);
-                p.setAlpha(255);
-            }
-
             // draw focus peaking
             Bitmap focus_peaking_bitmap = preview.getFocusPeakingBitmap();
             if( focus_peaking_bitmap != null ) {

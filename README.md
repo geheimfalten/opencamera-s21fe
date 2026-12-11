@@ -43,7 +43,6 @@ Du fokussierst weiter selbst mit dem Fokusregler, die App hilft dabei. Ohne LiDA
 - **Motiv einmessen:** Motiv antippen. Die Kamera misst es einmal mit ihrem eigenen Autofokus an und gibt die Linse sofort an den manuellen Fokus zurück. Tippst du auf ein Gesicht, wird das Gesicht verfolgt, sonst der angetippte Bildausschnitt.
 - **Nachführen:** Danach bleibt das Motiv scharf, auch wenn es näher kommt oder sich entfernt. Die Entfernung wird aus der Größenänderung des Motivs berechnet. Die Linse fährt gedämpft und erst ab einer Mindeständerung, damit nichts pumpt.
 - **Einrasten:** Ziehst du den Fokusregler in die Nähe des Motivs, rastet er mit einem kurzen Vibrieren ein, und das Nachführen läuft weiter. Ziehst du weg, hast du wieder die volle Kontrolle. Andere Gesichter werden Rastpunkte, sobald ein Gesicht eingemessen wurde, oder sofort, wenn die Kamera kalibrierte Entfernungen meldet.
-- **Schärfe-Kanten:** Solange du am Fokusregler ziehst, erscheinen die schärfsten Kanten dünn in einem gedämpften Ton, in doppelter Auflösung der übrigen Vorschau-Hilfen. Nach dem Loslassen blenden sie aus.
 - **Anzeige am Motiv:** Weiße Ecken markieren das Motiv. Der Punkt auf der kleinen Skala darunter zeigt, ob die Schärfe davor (links) oder dahinter (rechts) liegt. Stimmt sie, werden die Ecken kräftiger.
 - **Loslassen:** Doppeltipp gibt das Motiv frei.
 

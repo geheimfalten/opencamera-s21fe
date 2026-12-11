@@ -1,7 +1,6 @@
 package net.sourceforge.opencamera.preview;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -32,10 +31,8 @@ import java.util.ArrayList;
  *    (and onto faces, once one face has been measured or if the lens reports calibrated
  *    distances), with a haptic tick. Snapping onto the subject resumes following; dragging away
  *    hands control back to the user.
- *  - Schärfe-Kanten: while the user drags the focus slider, the strongest in-focus edges are
- *    drawn thin in one muted colour from a half-resolution frame, fading out on release.
  *
- *  All public methods except wantEdges() and computeEdges() run on the UI thread.
+ *  All public methods run on the UI thread.
  */
 public class AugFocus {
     private static final String TAG = "AugFocus";
@@ -45,8 +42,6 @@ public class AugFocus {
     private static final float FOLLOW_DEADBAND = 0.012f; // fraction of the focus range
     private static final int FOLLOW_RAMP_MS = 600;       // full-range travel time while following
     private static final long MEASURE_TIMEOUT_MS = 1800;
-    private static final long EDGES_FADE_MS = 700;      // edge overlay fade-out after the slider is released
-    public static final int PLANE_COLOR = 0xffa8dcea;    // muted light cyan
 
     private enum Subject { NONE, OBJECT, FACE }
 
@@ -78,9 +73,6 @@ public class AugFocus {
     private long last_tap_ms;
     private float last_tap_x, last_tap_y;
 
-    // focus plane
-    private volatile long edges_until;
-    private Bitmap plane;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -145,10 +137,6 @@ public class AugFocus {
         d0 = subject_d = smooth_d = -1.0f;
         subject_visible = false;
         preview.getObjectTracker().stop();
-        if( plane != null ) {
-            plane.recycle();
-            plane = null;
-        }
     }
 
     private float range() {
@@ -356,12 +344,8 @@ public class AugFocus {
 
     public void setUserTouching(boolean touching) {
         this.user_touching = touching;
-        if( touching )
-            setPlane(null); // no stale edges from the last time
-        if( !touching ) {
+        if( !touching )
             snapped = false;
-            edges_until = System.currentTimeMillis() + EDGES_FADE_MS;
-        }
     }
 
     /** True while AUG itself moves the slider, so the slider listener should not re-apply it. */
@@ -436,83 +420,6 @@ public class AugFocus {
         for(CameraController.Face f : faces)
             out.add(Math.min(range(), k * f.rect.width()));
         return out;
-    }
-
-    // ---------- focus edges while focusing (background thread) ----------
-
-    /** Whether the edge overlay is wanted: only while the user drags the focus slider, plus a
-     *  short fade-out afterwards. Read from the background task. */
-    boolean wantEdges() {
-        return user_touching || System.currentTimeMillis() < edges_until;
-    }
-
-    /** Thin edge mask of the in-focus detail at the given (half-resolution) preview frame.
-     *  Sharpness is judged per edge, independent of its contrast: the step across two pixels is
-     *  compared with the brightness range around it. A crisp edge covers most of its range within
-     *  that step; a blurred one spreads it out. So when nothing is sharp, nothing is drawn.
-     *  Returns a bitmap in the frame's natural orientation. */
-    Bitmap computeEdges(Bitmap src) {
-        int w = src.getWidth(), h = src.getHeight();
-        if( w < 8 || h < 8 )
-            return null;
-        int[] px = new int[w * h];
-        src.getPixels(px, 0, w, 0, 0, w, h);
-        int[] l = new int[w * h];
-        for(int i = 0; i < l.length; i++)
-            l[i] = lum(px[i]);
-        int rgb = PLANE_COLOR & 0xffffff;
-        java.util.Arrays.fill(px, 0);
-        for(int y = 2; y < h - 2; y++) {
-            for(int x = 2; x < w - 2; x++) {
-                int i = y * w + x;
-                int g = Math.max(Math.abs(l[i + 1] - l[i - 1]), Math.abs(l[i + w] - l[i - w]));
-                if( g < 14 )
-                    continue;
-                int mn = 255, mx = 0;
-                for(int dy = -2; dy <= 2; dy++) {
-                    int row = i + dy * w;
-                    for(int dx = -2; dx <= 2; dx++) {
-                        int v = l[row + dx];
-                        if( v < mn ) mn = v;
-                        if( v > mx ) mx = v;
-                    }
-                }
-                int range = mx - mn;
-                if( range < 28 ) // too little contrast to judge, mostly noise
-                    continue;
-                float a = smoothstep(0.62f, 0.85f, g / (float)range);
-                if( a > 0 )
-                    px[i] = ((int)(a * 230.0f) << 24) | rgb;
-            }
-        }
-        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
-    }
-
-    private static int lum(int c) {
-        return (((c >> 16) & 0xff) + 2 * ((c >> 8) & 0xff) + (c & 0xff)) >> 2;
-    }
-
-    private static float smoothstep(float a, float b, float x) {
-        float t = Math.max(0.0f, Math.min(1.0f, (x - a) / (b - a)));
-        return t * t * (3 - 2 * t);
-    }
-
-    void setPlane(Bitmap b) {
-        if( plane != null && plane != b )
-            plane.recycle();
-        plane = b;
-    }
-
-    public Bitmap getPlane() {
-        return isEnabled() && wantEdges() ? plane : null;
-    }
-
-    /** Opacity of the edge overlay: full while focusing, then fading out. */
-    public int getPlaneAlpha() {
-        if( user_touching )
-            return 255;
-        long left = edges_until - System.currentTimeMillis();
-        return (int)Math.max(0, Math.min(255, 255 * left / (float)EDGES_FADE_MS));
     }
 
     // ---------- on-screen marker ----------
