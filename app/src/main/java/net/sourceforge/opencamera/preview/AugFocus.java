@@ -63,6 +63,7 @@ public class AugFocus {
     private float subject_d = -1.0f; // current estimated subject distance (diopters)
     private float smooth_d = -1.0f;
     private long last_sent_ms;
+    private long last_move_ms;
     private float face_k = -1.0f;    // learned diopters per face-width unit (camera coords)
 
     // tracked subject, in view coordinates
@@ -283,8 +284,10 @@ public class AugFocus {
         last_sent_ms = System.currentTimeMillis();
         if( subject == Subject.FACE && size0 > 0 && d > 0 )
             face_k = d / size0;
-        if( subject == Subject.OBJECT )
-            size0 = preview.getObjectTracker().getScale();
+        if( subject == Subject.OBJECT ) {
+            size0 = 1.0f;
+            preview.getObjectTracker().captureReference(); // sharp now: the reference for the size estimate
+        }
         setSlider(d);
     }
 
@@ -322,7 +325,12 @@ public class AugFocus {
         float half = 55 * ctx().getResources().getDisplayMetrics().density * Math.max(0.6f, Math.min(1.8f, scale));
         subject_view.set(vx - half, vy - half, vx + half, vy + half);
         subject_visible = true;
-        if( d0 > 0 && size0 > 0 && !measuring )
+        // read size only while the lens stands still, so focus changes can't feed back into it
+        long now = System.currentTimeMillis();
+        if( preview.getFocusDamper().isRunning() )
+            last_move_ms = now;
+        preview.getObjectTracker().setScaleFrozen(measuring || user_touching || now - last_move_ms < 350);
+        if( d0 > 0 && size0 > 0 && !measuring && preview.getObjectTracker().hasReference() )
             follow(d0 * scale / size0);
     }
 
@@ -438,9 +446,11 @@ public class AugFocus {
         return user_touching || System.currentTimeMillis() < edges_until;
     }
 
-    /** Thin edge mask of the in-focus detail at the given (half-resolution) preview frame: only
-     *  the strongest edges of the frame, one muted colour. Returns a bitmap in the frame's
-     *  natural orientation. */
+    /** Thin edge mask of the in-focus detail at the given (half-resolution) preview frame.
+     *  Sharpness is judged per edge, independent of its contrast: the step across two pixels is
+     *  compared with the brightness range around it. A crisp edge covers most of its range within
+     *  that step; a blurred one spreads it out. So when nothing is sharp, nothing is drawn.
+     *  Returns a bitmap in the frame's natural orientation. */
     Bitmap computeEdges(Bitmap src) {
         int w = src.getWidth(), h = src.getHeight();
         if( w < 8 || h < 8 )
@@ -450,28 +460,30 @@ public class AugFocus {
         int[] l = new int[w * h];
         for(int i = 0; i < l.length; i++)
             l[i] = lum(px[i]);
-        int[] g = new int[w * h];
-        int[] hist = new int[1024];
-        for(int y = 1; y < h - 1; y++) {
-            for(int x = 1; x < w - 1; x++) {
-                int i = y * w + x;
-                int gx = (l[i - w + 1] + 2 * l[i + 1] + l[i + w + 1]) - (l[i - w - 1] + 2 * l[i - 1] + l[i + w - 1]);
-                int gy = (l[i + w - 1] + 2 * l[i + w] + l[i + w + 1]) - (l[i - w - 1] + 2 * l[i - w] + l[i - w + 1]);
-                int m = Math.min(1023, (Math.abs(gx) + Math.abs(gy)) >> 1);
-                g[i] = m;
-                hist[m]++;
-            }
-        }
-        // threshold: the strongest ~3% of the frame, never below a floor that ignores noise
-        int keep = (w - 2) * (h - 2) * 3 / 100, t = 1023, n = 0;
-        while( t > 0 && (n += hist[t]) < keep )
-            t--;
-        t = Math.max(t, 90);
-        float t2 = t * 1.6f;
         int rgb = PLANE_COLOR & 0xffffff;
-        for(int i = 0; i < g.length; i++) {
-            float a = g[i] <= t ? 0.0f : Math.min(1.0f, (g[i] - t) / (t2 - t));
-            px[i] = ((int)(a * 230.0f) << 24) | rgb;
+        java.util.Arrays.fill(px, 0);
+        for(int y = 2; y < h - 2; y++) {
+            for(int x = 2; x < w - 2; x++) {
+                int i = y * w + x;
+                int g = Math.max(Math.abs(l[i + 1] - l[i - 1]), Math.abs(l[i + w] - l[i - w]));
+                if( g < 14 )
+                    continue;
+                int mn = 255, mx = 0;
+                for(int dy = -2; dy <= 2; dy++) {
+                    int row = i + dy * w;
+                    for(int dx = -2; dx <= 2; dx++) {
+                        int v = l[row + dx];
+                        if( v < mn ) mn = v;
+                        if( v > mx ) mx = v;
+                    }
+                }
+                int range = mx - mn;
+                if( range < 28 ) // too little contrast to judge, mostly noise
+                    continue;
+                float a = smoothstep(0.62f, 0.85f, g / (float)range);
+                if( a > 0 )
+                    px[i] = ((int)(a * 230.0f) << 24) | rgb;
+            }
         }
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }

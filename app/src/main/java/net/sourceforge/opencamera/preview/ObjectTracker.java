@@ -121,6 +121,8 @@ public class ObjectTracker {
         center_x = icx;
         center_y = icy;
         scale = 1.0f;
+        ref = null;
+        ref_pending = false;
         active = true;
         last_good_match_time = System.currentTimeMillis();
         last_update_found = true;
@@ -128,38 +130,93 @@ public class ObjectTracker {
             Log.d(TAG, "start tracking at " + icx + ", " + icy);
     }
 
-    private static final float[] SCALE_STEPS = {0.95f, 1.05f};
+    // S21FE AUG: size estimate against a fixed reference patch taken once the subject is in focus.
+    // The tracking template adapts slowly and must not be used for this: comparing against an
+    // ever-changing template (and resampling it) lets small errors add up into a steady drift.
+    private static final int REF_HALF = 12;
+    private static final float SCALE_STEP = 1.04f;
+    private static final int SCALE_VOTES = 4;    // consecutive frames that must agree before the size changes
+    private int[] ref;                           // zero-mean reference patch at scale 1
+    private boolean ref_pending;
+    private volatile boolean scale_frozen;
+    private int vote_dir, vote_n;
 
-    /** S21FE AUG: compare the template with the frame sampled slightly smaller and larger around
-     *  the match. If one of them fits clearly better, the subject has grown or shrunk; the
-     *  template is then resampled to the new size so later steps stay relative. */
-    private void updateScale(int[] luma, int w, int h, int bx, int by, long sad_1) {
-        int half = TEMPLATE_HALF;
-        float best_s = 1.0f;
-        long best = sad_1;
-        for(float s : SCALE_STEPS) {
-            if( bx - half * s < 1 || bx + half * s > w - 2 || by - half * s < 1 || by + half * s > h - 2 )
-                continue;
-            long sad = 0;
-            int tidx = 0;
-            for(int dy = -half; dy <= half; dy++) {
-                for(int dx = -half; dx <= half; dx++) {
-                    int d = sample(luma, w, bx + dx * s, by + dy * s) - template[tidx++];
-                    sad += d < 0 ? -d : d;
-                }
-            }
-            if( sad < best * 0.96f ) {
-                best = sad;
-                best_s = s;
-            }
-        }
-        if( best_s == 1.0f )
+    /** S21FE AUG: take a new reference patch on the next good frame; the size there counts as 1. */
+    public synchronized void captureReference() {
+        ref = null;
+        ref_pending = true;
+    }
+
+    public boolean hasReference() {
+        return ref != null;
+    }
+
+    /** S21FE AUG: while the lens moves, blur changes the subject's look, so size is not read then. */
+    public void setScaleFrozen(boolean frozen) {
+        scale_frozen = frozen;
+    }
+
+    private boolean fits(int w, int h, float cx, float cy, float s) {
+        float r = REF_HALF * s + 1;
+        return cx - r >= 0 && cy - r >= 0 && cx + r < w - 1 && cy + r < h - 1;
+    }
+
+    private void updateScale(int[] luma, int w, int h, int bx, int by) {
+        int n = 2 * REF_HALF + 1;
+        if( ref_pending ) {
+            if( !fits(w, h, bx, by, 1.0f) )
+                return;
+            ref = new int[n * n];
+            long sum = 0;
+            for(int dy = -REF_HALF, i = 0; dy <= REF_HALF; dy++)
+                for(int dx = -REF_HALF; dx <= REF_HALF; dx++, i++)
+                    sum += ref[i] = luma[(by + dy) * w + bx + dx];
+            int mean = (int)(sum / ref.length);
+            for(int i = 0; i < ref.length; i++)
+                ref[i] -= mean;
+            ref_pending = false;
+            scale = 1.0f;
+            vote_n = 0;
             return;
-        scale *= best_s;
-        int tidx = 0;
-        for(int dy = -half; dy <= half; dy++)
-            for(int dx = -half; dx <= half; dx++)
-                template[tidx++] = sample(luma, w, bx + dx * best_s, by + dy * best_s);
+        }
+        if( ref == null || scale_frozen ) {
+            vote_n = 0;
+            return;
+        }
+        float[] cand = {scale / SCALE_STEP, scale, scale * SCALE_STEP};
+        long[] cost = new long[3];
+        int[] v = new int[n * n];
+        for(int k = 0; k < 3; k++) {
+            float s = cand[k];
+            if( !fits(w, h, bx, by, s) ) {
+                cost[k] = Long.MAX_VALUE;
+                continue;
+            }
+            long sum = 0;
+            for(int dy = -REF_HALF, i = 0; dy <= REF_HALF; dy++)
+                for(int dx = -REF_HALF; dx <= REF_HALF; dx++, i++)
+                    sum += v[i] = sample(luma, w, bx + dx * s, by + dy * s);
+            int mean = (int)(sum / v.length);
+            long c = 0;
+            for(int i = 0; i < v.length; i++) {
+                int d = v[i] - mean - ref[i];
+                c += d < 0 ? -d : d;
+            }
+            cost[k] = c;
+        }
+        int best = cost[0] < cost[2] ? 0 : 2;
+        int dir = cost[1] != Long.MAX_VALUE && cost[best] < cost[1] * 0.94f ? (best == 0 ? -1 : 1) : 0;
+        if( dir != 0 && dir == vote_dir ) {
+            vote_n++;
+        }
+        else {
+            vote_dir = dir;
+            vote_n = dir != 0 ? 1 : 0;
+        }
+        if( vote_n >= SCALE_VOTES ) {
+            scale = Math.max(0.35f, Math.min(3.0f, cand[best]));
+            vote_n = 0;
+        }
     }
 
     private static int sample(int[] luma, int w, float x, float y) {
@@ -230,7 +287,7 @@ public class ObjectTracker {
             last_good_match_time = now;
             last_update_found = true;
             // slow template adaptation so gradual appearance changes don't accumulate into a loss
-            updateScale(luma, w, h, best_x, best_y, best_sad);
+            updateScale(luma, w, h, best_x, best_y);
             if( ADAPT > 0.0f ) {
                 int idx = 0;
                 for(int dy = -half; dy <= half; dy++) {
