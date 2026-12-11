@@ -43,7 +43,7 @@ public class AugFocus {
     private static final float FACE_WIDTH_M = 0.15f;     // typical face rect width
     private static final float SNAP_WINDOW = 0.035f;     // fraction of the focus range
     private static final float FOLLOW_DEADBAND = 0.012f; // fraction of the focus range
-    private static final int FOLLOW_RAMP_MS = 900;       // full-range travel time while following
+    private static final int FOLLOW_RAMP_MS = 600;       // full-range travel time while following
     private static final long MEASURE_TIMEOUT_MS = 1800;
     private static final long EDGES_FADE_MS = 700;      // edge overlay fade-out after the slider is released
     public static final int PLANE_COLOR = 0xffa8dcea;    // muted light cyan
@@ -329,7 +329,7 @@ public class AugFocus {
         long now = System.currentTimeMillis();
         if( preview.getFocusDamper().isRunning() )
             last_move_ms = now;
-        preview.getObjectTracker().setScaleFrozen(measuring || user_touching || now - last_move_ms < 350);
+        preview.getObjectTracker().setScaleFrozen(measuring || user_touching || now - last_move_ms < 200);
         if( d0 > 0 && size0 > 0 && !measuring && preview.getObjectTracker().hasReference() )
             follow(d0 * scale / size0);
     }
@@ -345,7 +345,7 @@ public class AugFocus {
             return;
         long now = System.currentTimeMillis();
         float lens = preview.getFocusDamper().getTarget();
-        if( Math.abs(smooth_d - lens) < FOLLOW_DEADBAND * r || now - last_sent_ms < 150 )
+        if( Math.abs(smooth_d - lens) < FOLLOW_DEADBAND * r || now - last_sent_ms < 60 )
             return;
         last_sent_ms = now;
         preview.getFocusDamper().setTarget(smooth_d, FOLLOW_RAMP_MS);
@@ -570,6 +570,11 @@ public class AugFocus {
         c.drawLine(l, b, l, b - len, p);
         c.drawLine(rr, b, rr - len, b, p);
         c.drawLine(rr, b, rr, b - len, p);
+    }
+
+    /** Whether a subject is being held in focus (the preview is then checked more often). */
+    public boolean isFollowing() {
+        return isEnabled() && subject != Subject.NONE && !measuring;
     }
 
     /** Whether the overlay is animating (measuring) and the preview should keep redrawing. */

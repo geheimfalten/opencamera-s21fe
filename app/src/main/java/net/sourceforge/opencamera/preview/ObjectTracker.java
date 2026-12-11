@@ -135,7 +135,7 @@ public class ObjectTracker {
     // ever-changing template (and resampling it) lets small errors add up into a steady drift.
     private static final int REF_HALF = 12;
     private static final float SCALE_STEP = 1.04f;
-    private static final int SCALE_VOTES = 4;    // consecutive frames that must agree before the size changes
+    private static final int SCALE_VOTES = 3;    // consecutive frames (at ~25/s) that must agree before the size changes
     private int[] ref;                           // zero-mean reference patch at scale 1
     private boolean ref_pending;
     private volatile boolean scale_frozen;

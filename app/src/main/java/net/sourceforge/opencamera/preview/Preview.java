@@ -9457,7 +9457,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         final int refresh_histogram_rate_ms = 200;
         // if want_pre_shots==true, this should take priority over other options as it affects the interval between the pre-shots
         // but the value shouldn't be too long, as then zebra stripes or focus peaking (if they are enabled) would be too jerky
-        final long refresh_time = want_pre_shots ? preshot_interval_ms : (want_zebra_stripes || want_focus_peaking || isObjectTrackingActive() || aug_focus.isEnabled()) ? 83 : refresh_histogram_rate_ms;
+        final long refresh_time = want_pre_shots ? preshot_interval_ms : aug_focus.isFollowing() ? 40 : (want_zebra_stripes || want_focus_peaking || isObjectTrackingActive() || aug_focus.isEnabled()) ? 83 : refresh_histogram_rate_ms; // S21FE AUG: ~25 checks/s while holding focus on a subject
         long time_now = System.currentTimeMillis();
         if( want_preview_bitmap &&
                 ( ( use_preview_bitmap_small && preview_bitmap != null ) || ( use_preview_bitmap_full && preview_bitmap_full_w != -1 && preview_bitmap_full_h != -1 ) )
