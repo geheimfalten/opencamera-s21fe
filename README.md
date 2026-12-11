@@ -31,9 +31,23 @@ Hilfen für den manuellen Fokus sowie einen filmischen Fokus-Workflow.
 | **Focus Peaking** | Neue einstellbare **Empfindlichkeit** (niedrig/mittel/hoch) unter *Einstellungen → Vorschau*. |
 | **Lupe/Zoom-Assist** | Nutzt Open Cameras vorhandene „Focus assist"-Funktion (Vorschau zoomt beim Fokussieren), unter *Einstellungen → Vorschau → Focus assist*. |
 | **Mehrere Kameras & native Auflösungen** | Open Camera erkennt und durchschaltet bereits **alle** vom System bereitgestellten Kameras (Multi-Cam-Button, standardmäßig an) und bietet die **nativen** Auflösungen je Kamera. Ob das S21 FE Ultraweit-/Teleobjektiv als eigene Kamera-ID freigibt, hängt von der Firmware ab. |
+| **AUG-Modus** | Dritter Modus am Auto/PRO-Schalter (Auto → PRO → AUG): augmentierter manueller Fokus. Siehe unten. |
 | **Eigene App-ID** | `net.sourceforge.opencamera.s21fe` + Label „Open Camera S21FE", damit die App **neben** dem Original installiert werden kann. |
 
 Alle Änderungen sind im Code mit `S21FE` kommentiert.
+
+## AUG: augmentierter manueller Fokus
+
+Du fokussierst weiter selbst mit dem Fokusregler, die App hilft dabei. Ohne LiDAR oder andere Zusatzhardware.
+
+- **Motiv einmessen:** Motiv antippen. Die Kamera misst es einmal mit ihrem eigenen Autofokus an und gibt die Linse sofort an den manuellen Fokus zurück. Tippst du auf ein Gesicht, wird das Gesicht verfolgt, sonst der angetippte Bildausschnitt.
+- **Nachführen:** Danach bleibt das Motiv scharf, auch wenn es näher kommt oder sich entfernt. Die Entfernung wird aus der Größenänderung des Motivs berechnet. Die Linse fährt gedämpft und erst ab einer Mindeständerung, damit nichts pumpt.
+- **Einrasten:** Ziehst du den Fokusregler in die Nähe des Motivs, rastet er mit einem kurzen Vibrieren ein, und das Nachführen läuft weiter. Ziehst du weg, hast du wieder die volle Kontrolle. Andere Gesichter werden Rastpunkte, sobald ein Gesicht eingemessen wurde, oder sofort, wenn die Kamera kalibrierte Entfernungen meldet.
+- **Schärfeebene:** Ein zarter, einfarbiger Schleier liegt über den Bereichen, die gerade scharf sind. Beim Fokussieren wird er etwas deutlicher, in Ruhe tritt er zurück.
+- **Anzeige am Motiv:** Weiße Ecken markieren das Motiv. Der Punkt auf der kleinen Skala darunter zeigt, ob die Schärfe davor (links) oder dahinter (rechts) liegt. Stimmt sie, werden die Ecken kräftiger.
+- **Loslassen:** Doppeltipp gibt das Motiv frei.
+
+Grenzen: Verfolgt wird ein Motiv. Schnelle Bewegungen oder Verdeckung können es verlieren lassen, dann neu antippen. Das Einmessen ist ein kurzer Autofokus-Vorgang und kann während einer Aufnahme sichtbar sein. Code: `preview/AugFocus.java`.
 
 ## APK herunterladen / installieren
 

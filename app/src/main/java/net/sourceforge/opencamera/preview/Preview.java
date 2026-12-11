@@ -295,6 +295,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
     private long last_track_af_time; // S21FE tracking AF: last time focus was re-pointed to a face
     private float last_track_af_x = -2000.0f; // S21FE tracking AF: last tracked face centre (camera coords)
     private float last_track_af_y = -2000.0f;
+    private final AugFocus aug_focus = new AugFocus(this); // S21FE AUG mode (augmented manual focus)
     private final ObjectTracker object_tracker = new ObjectTracker(); // S21FE tap-to-track (Magic-Lantern-style patch tracking)
     private boolean object_track_pending; // S21FE: a tap requested (re)starting the tracker; template is grabbed on the next frame
     private float object_track_pending_view_x, object_track_pending_view_y; // S21FE: tap location (view coords) awaiting template capture
@@ -582,6 +583,37 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         }
     }
 
+    /** S21FE AUG: view (screen) point to camera coordinates [-1000,1000]. */
+    public float[] viewToCamera(float x, float y) {
+        float[] pt = {x, y};
+        calculatePreviewToCameraMatrix();
+        preview_to_camera_matrix.mapPoints(pt);
+        return pt;
+    }
+
+    /** S21FE AUG: camera coordinates to view coordinates, in place. */
+    public void cameraToView(RectF r) {
+        getCameraToPreviewMatrix().mapRect(r);
+    }
+
+    /** S21FE AUG: focus/metering areas around a camera-coordinate point. */
+    public ArrayList<CameraController.Area> getAreasPublic(float x, float y) {
+        return getAreas(x, y);
+    }
+
+    /** S21FE AUG: detected faces in camera coordinates (may be null). */
+    public CameraController.Face[] getFacesDetectedRaw() {
+        return faces_detected;
+    }
+
+    public boolean isUsingFaceDetection() {
+        return using_face_detection;
+    }
+
+    public AugFocus getAugFocus() {
+        return aug_focus;
+    }
+
     private Matrix getCameraToPreviewMatrix() {
         calculateCameraToPreviewMatrix();
         return camera_to_preview_matrix;
@@ -731,6 +763,12 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         cancelAutoFocus();
 
         boolean touch_capture = applicationInterface.getTouchCapturePref();
+
+        // S21FE AUG: taps measure and follow a subject; manual focus stays with the user.
+        if( aug_focus.isEnabled() && camera_controller != null && !was_paused && !touch_capture && !camera_controller.isCameraExtension() ) {
+            aug_focus.onTap(event.getX(), event.getY());
+            return true;
+        }
 
         // S21FE: Magic-Lantern-style tap-to-track. A single tap (re)acquires the subject under the
         // finger; a double tap stops tracking. Handled before the normal touch-to-focus so that the
@@ -1305,7 +1343,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         nextVideoFileInfo = null;
     }
 
-    private Context getContext() {
+    Context getContext() { // S21FE: package-private for AugFocus
         return applicationInterface.getContext();
     }
 
@@ -1480,6 +1518,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
             focus_damper.reset(); // S21FE: cancel any in-progress focus ramp before the camera goes away
         object_track_pending = false;
         object_tracker.stop(); // S21FE: drop any tracked subject when the camera goes away
+        aug_focus.reset();
         ring_buffer.flush(); // so we flush e.g. when switching cameras
         has_focus_area = false;
         focus_area_time = -1;
@@ -2623,6 +2662,8 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                         if( android.preference.PreferenceManager.getDefaultSharedPreferences(getContext())
                                 .getBoolean(net.sourceforge.opencamera.PreferenceKeys.TrackingAFPreferenceKey, false) )
                             this.using_face_detection = true;
+                        if( aug_focus.isEnabled() )
+                            this.using_face_detection = true; // S21FE AUG uses faces for following and snapping
                     }
                     catch(Exception ignored) {
                     }
@@ -4692,6 +4733,10 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
     private void trackFaceFocus(CameraController.Face[] faces) {
         if( camera_controller == null || faces == null || faces.length == 0 )
             return;
+        if( aug_focus.isEnabled() ) {
+            aug_focus.onFaces(faces); // S21FE AUG follows by face size instead of re-pointing AF
+            return;
+        }
         boolean tracking;
         try {
             tracking = android.preference.PreferenceManager.getDefaultSharedPreferences(getContext())
@@ -4817,6 +4862,11 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
     void applyObjectTrackResult(float bx, float by, int bitmap_w, int bitmap_h) {
         if( camera_controller == null )
             return;
+        if( aug_focus.isEnabled() ) {
+            float[] v = AugFocus.bitmapToView(this, bx, by, bitmap_w, bitmap_h);
+            aug_focus.onObject(v[0], v[1], object_tracker.getScale());
+            return;
+        }
         float[] cam = previewBitmapPointToCamera(bx, by, bitmap_w, bitmap_h);
         float cx = cam[0];
         float cy = cam[1];
@@ -9055,6 +9105,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         int [] new_histogram;
         Bitmap new_zebra_stripes_bitmap;
         Bitmap new_focus_peaking_bitmap;
+        Bitmap new_aug_plane; // S21FE AUG focus plane
         Bitmap preview_bitmap_full_copy;
         // S21FE tap-to-track: tracked subject centre (preview-bitmap pixels) found this frame
         boolean object_track_valid;
@@ -9172,6 +9223,17 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                             result.object_track_bw = preview_bitmap.getWidth();
                             result.object_track_bh = preview_bitmap.getHeight();
                         }
+                    }
+                }
+
+                if( preview.aug_focus.isEnabled() && preview_bitmap != null ) {
+                    Bitmap grid = preview.aug_focus.computePlane(preview_bitmap);
+                    if( grid != null ) {
+                        Matrix matrix = new Matrix();
+                        matrix.postRotate(-preview.getDisplayRotationDegrees(false));
+                        result.new_aug_plane = Bitmap.createBitmap(grid, 0, 0, grid.getWidth(), grid.getHeight(), matrix, false);
+                        if( result.new_aug_plane != grid )
+                            grid.recycle();
                     }
                 }
 
@@ -9360,6 +9422,9 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                 }
             }
 
+            if( result.new_aug_plane != null )
+                preview.aug_focus.setPlane(result.new_aug_plane);
+
             if( result.object_track_valid ) {
                 preview.applyObjectTrackResult(result.object_track_bx, result.object_track_by, result.object_track_bw, result.object_track_bh);
             }
@@ -9388,7 +9453,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         final int refresh_histogram_rate_ms = 200;
         // if want_pre_shots==true, this should take priority over other options as it affects the interval between the pre-shots
         // but the value shouldn't be too long, as then zebra stripes or focus peaking (if they are enabled) would be too jerky
-        final long refresh_time = want_pre_shots ? preshot_interval_ms : (want_zebra_stripes || want_focus_peaking || isObjectTrackingActive()) ? 83 : refresh_histogram_rate_ms;
+        final long refresh_time = want_pre_shots ? preshot_interval_ms : (want_zebra_stripes || want_focus_peaking || isObjectTrackingActive() || aug_focus.isEnabled()) ? 83 : refresh_histogram_rate_ms;
         long time_now = System.currentTimeMillis();
         if( want_preview_bitmap &&
                 ( ( use_preview_bitmap_small && preview_bitmap != null ) || ( use_preview_bitmap_full && preview_bitmap_full_w != -1 && preview_bitmap_full_h != -1 ) )

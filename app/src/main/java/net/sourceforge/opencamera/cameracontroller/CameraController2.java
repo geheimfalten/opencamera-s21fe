@@ -2505,6 +2505,8 @@ public class CameraController2 extends CameraController {
         }
         // save to local fields:
         this.minimum_focus_distance = camera_features.minimum_focus_distance;
+        Integer calibration = characteristics.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION); // S21FE AUG
+        this.focus_distance_calibrated = calibration != null && calibration != CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED;
 
         int [] supported_focus_modes = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES); // Android format
         camera_features.supported_focus_values = convertFocusModesToValues(supported_focus_modes); // convert to our format (also resorts)
@@ -7727,6 +7729,13 @@ public class CameraController2 extends CameraController {
     @Override
     public long captureResultFrameDuration() {
         return capture_result_frame_duration;
+    }
+
+    private boolean focus_distance_calibrated; // S21FE AUG
+
+    @Override
+    public boolean isFocusDistanceCalibrated() {
+        return focus_distance_calibrated;
     }
 
     @Override

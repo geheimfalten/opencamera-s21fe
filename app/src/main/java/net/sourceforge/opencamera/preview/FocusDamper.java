@@ -151,6 +151,16 @@ public class FocusDamper {
         return target;
     }
 
+    /** S21FE AUG: whether a ramp is in progress. */
+    public boolean isRunning() {
+        return running;
+    }
+
+    /** S21FE AUG: the distance currently applied to the camera (diopters). */
+    public float getCurrent() {
+        return has_current ? current : currentCameraDistance();
+    }
+
     /** Stop any in-progress ramp. */
     public void stop() {
         running = false;

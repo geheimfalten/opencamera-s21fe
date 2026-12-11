@@ -36,6 +36,8 @@ public class ObjectTracker {
     private long last_good_match_time;
     private boolean last_update_found;
 
+    private float scale = 1.0f; // S21FE AUG: subject size relative to when tracking started
+
     private int[] luma_cache; // reused per-frame luma buffer
     private int cache_w, cache_h;
 
@@ -49,6 +51,11 @@ public class ObjectTracker {
 
     public float getCenterY() {
         return center_y;
+    }
+
+    /** S21FE AUG: apparent subject size relative to when tracking started (1 = unchanged). */
+    public float getScale() {
+        return scale;
     }
 
     /** Whether the most recent update() located the subject with acceptable confidence. */
@@ -113,11 +120,55 @@ public class ObjectTracker {
         }
         center_x = icx;
         center_y = icy;
+        scale = 1.0f;
         active = true;
         last_good_match_time = System.currentTimeMillis();
         last_update_found = true;
         if( MyDebug.LOG )
             Log.d(TAG, "start tracking at " + icx + ", " + icy);
+    }
+
+    private static final float[] SCALE_STEPS = {0.95f, 1.05f};
+
+    /** S21FE AUG: compare the template with the frame sampled slightly smaller and larger around
+     *  the match. If one of them fits clearly better, the subject has grown or shrunk; the
+     *  template is then resampled to the new size so later steps stay relative. */
+    private void updateScale(int[] luma, int w, int h, int bx, int by, long sad_1) {
+        int half = TEMPLATE_HALF;
+        float best_s = 1.0f;
+        long best = sad_1;
+        for(float s : SCALE_STEPS) {
+            if( bx - half * s < 1 || bx + half * s > w - 2 || by - half * s < 1 || by + half * s > h - 2 )
+                continue;
+            long sad = 0;
+            int tidx = 0;
+            for(int dy = -half; dy <= half; dy++) {
+                for(int dx = -half; dx <= half; dx++) {
+                    int d = sample(luma, w, bx + dx * s, by + dy * s) - template[tidx++];
+                    sad += d < 0 ? -d : d;
+                }
+            }
+            if( sad < best * 0.96f ) {
+                best = sad;
+                best_s = s;
+            }
+        }
+        if( best_s == 1.0f )
+            return;
+        scale *= best_s;
+        int tidx = 0;
+        for(int dy = -half; dy <= half; dy++)
+            for(int dx = -half; dx <= half; dx++)
+                template[tidx++] = sample(luma, w, bx + dx * best_s, by + dy * best_s);
+    }
+
+    private static int sample(int[] luma, int w, float x, float y) {
+        int x0 = (int)x, y0 = (int)y;
+        float fx = x - x0, fy = y - y0;
+        int i = y0 * w + x0;
+        float a = luma[i] + (luma[i + 1] - luma[i]) * fx;
+        float b = luma[i + w] + (luma[i + w + 1] - luma[i + w]) * fx;
+        return Math.round(a + (b - a) * fy);
     }
 
     /** Search the supplied frame for the template near the last known position and update
@@ -179,6 +230,7 @@ public class ObjectTracker {
             last_good_match_time = now;
             last_update_found = true;
             // slow template adaptation so gradual appearance changes don't accumulate into a loss
+            updateScale(luma, w, h, best_x, best_y, best_sad);
             if( ADAPT > 0.0f ) {
                 int idx = 0;
                 for(int dy = -half; dy <= half; dy++) {

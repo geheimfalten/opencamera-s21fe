@@ -789,6 +789,10 @@ public abstract class CameraController {
     public boolean captureResultHasFocusDistance() {
         return false;
     }
+    /** S21FE AUG: whether LENS_FOCUS_DISTANCE is in real diopters (approximate or calibrated). */
+    public boolean isFocusDistanceCalibrated() {
+        return false;
+    }
     public float captureResultFocusDistance() {
         return 0.0f;
     }

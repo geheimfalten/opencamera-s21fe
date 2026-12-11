@@ -1427,7 +1427,7 @@ public class MainUI {
                     View modeSwitch = main_activity.findViewById(R.id.clean_mode_switch);
                     if( modeSwitch != null ) {
                         modeSwitch.setVisibility(visibility);
-                        ((android.widget.TextView)modeSwitch).setText(main_activity.isCleanUIPro() ? "PRO" : "Auto");
+                        ((android.widget.TextView)modeSwitch).setText(main_activity.getCleanUIModeLabel());
                     }
                 }
                 else {

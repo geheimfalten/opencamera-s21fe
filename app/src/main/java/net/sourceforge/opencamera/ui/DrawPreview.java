@@ -2899,7 +2899,7 @@ public class DrawPreview {
 
     /** S21FE clean UI (Auto mode): draw a simple corner-bracket focus reticle in the centre. */
     private void drawCleanUIReticle(Canvas canvas) {
-        if( !main_activity.isCleanUI() || main_activity.isCleanUIPro() )
+        if( !main_activity.isCleanUI() || main_activity.isCleanUIPro() || main_activity.isCleanUIAug() )
             return;
         Preview preview = main_activity.getPreview();
         if( preview.getCameraController() == null || preview.isVideoRecording() )
@@ -2944,10 +2944,11 @@ public class DrawPreview {
         int ui_rotation = preview.getUIRotation();
 
         drawCleanUIReticle(canvas); // S21FE clean UI auto-mode reticle
+        preview.getAugFocus().draw(canvas); // S21FE AUG subject marker and focus gauge
 
         // set up preview bitmaps (histogram etc)
         // S21FE: tap-to-track also needs the small preview bitmap (it runs patch matching on it)
-        boolean want_object_tracking = preview.isObjectTrackingEnabled();
+        boolean want_object_tracking = preview.isObjectTrackingEnabled() || preview.getAugFocus().isEnabled(); // S21FE AUG runs on the preview bitmap too
         boolean want_preview_bitmap = want_histogram || want_zebra_stripes || want_focus_peaking || want_pre_shots || want_object_tracking;
         boolean use_preview_bitmap_small = want_histogram || want_zebra_stripes || want_focus_peaking || want_object_tracking;
         boolean use_preview_bitmap_full = want_pre_shots;
@@ -3134,6 +3135,17 @@ public class DrawPreview {
                 setLastImageMatrix(canvas, zebra_stripes_bitmap, 0, false);
                 p.setAlpha(255);
                 canvas.drawBitmap(zebra_stripes_bitmap, last_image_matrix, p);
+            }
+
+            // S21FE AUG: soft focus-plane wash, one muted colour, drawn filtered so the coarse grid looks smooth
+            Bitmap aug_plane = preview.getAugFocus().getPlane();
+            if( aug_plane != null && !aug_plane.isRecycled() ) {
+                setLastImageMatrix(canvas, aug_plane, 0, false);
+                p.setFilterBitmap(true);
+                p.setAlpha(preview.getAugFocus().getPlaneAlpha());
+                canvas.drawBitmap(aug_plane, last_image_matrix, p);
+                p.setFilterBitmap(false);
+                p.setAlpha(255);
             }
 
             // draw focus peaking

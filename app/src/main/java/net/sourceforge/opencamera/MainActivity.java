@@ -786,11 +786,21 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         return "pro".equals(getCleanUIMode());
     }
 
+    /** S21FE: AUG mode - manual focus with subject snapping, following and a focus-plane overlay. */
+    public boolean isCleanUIAug() {
+        return "aug".equals(getCleanUIMode());
+    }
+
+    /** S21FE: label of the mode switch. */
+    public String getCleanUIModeLabel() {
+        return isCleanUIAug() ? "AUG" : isCleanUIPro() ? "PRO" : "Auto";
+    }
+
     /** S21FE: user tapped the Auto/PRO switch - toggle the mode and apply it. */
     public void clickedCleanModeSwitch(View view) {
         if( MyDebug.LOG )
             Log.d(TAG, "clickedCleanModeSwitch");
-        String new_mode = isCleanUIPro() ? "auto" : "pro";
+        String new_mode = isCleanUIAug() ? "auto" : isCleanUIPro() ? "aug" : "pro"; // Auto -> PRO -> AUG
         SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
         sharedPreferences.edit().putString(PreferenceKeys.CleanUIModePreferenceKey, new_mode).apply();
         applyCleanUIMode();
@@ -803,7 +813,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     public void updateCleanModeSwitchLabel() {
         TextView label = findViewById(R.id.clean_mode_switch);
         if( label != null )
-            label.setText(isCleanUIPro() ? "PRO" : "Auto");
+            label.setText(getCleanUIModeLabel());
     }
 
     /** S21FE: apply the focus behaviour for the current clean-UI mode.
@@ -811,8 +821,16 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     public void applyCleanUIMode() {
         if( preview == null || preview.getCameraController() == null )
             return;
+        boolean aug = isCleanUI() && isCleanUIAug();
+        boolean faces_were_off = !preview.isUsingFaceDetection();
+        preview.getAugFocus().setEnabled(aug);
+        if( aug && faces_were_off && preview.supportsFaceDetection() && preview.getAugFocus().takeFaceRestart() ) {
+            // AUG needs face detection; it is set up when the camera opens
+            updateForSettings(true);
+            return;
+        }
         String current = preview.getCurrentFocusValue();
-        if( isCleanUIPro() ) {
+        if( isCleanUIPro() || aug ) {
             if( preview.supportsFocus() && current != null && !current.equals("focus_mode_manual2") ) {
                 preview.updateFocus("focus_mode_manual2", false, true);
             }
@@ -5717,6 +5735,13 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
                 double frac = progress/(double)focusSeekBar.getMax();
                 double scaling = ManualSeekbars.seekbarScaling(frac);
                 float focus_distance = (float)(scaling * preview.getMinimumFocusDistance());
+                // S21FE AUG: AUG moves the slider itself while following; snap user drags onto subjects
+                if( !is_target_distance && preview.getAugFocus().isEnabled() ) {
+                    if( !fromUser && preview.getAugFocus().isUpdatingSlider() )
+                        return;
+                    if( fromUser )
+                        focus_distance = preview.getAugFocus().onUserFocus(focus_distance);
+                }
                 preview.setFocusDistance(focus_distance, is_target_distance, true);
             }
 
@@ -5724,6 +5749,8 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             public void onStartTrackingTouch(SeekBar seekBar) {
                 if( MyDebug.LOG )
                     Log.d(TAG, "manual focus seekbar: onStartTrackingTouch");
+                if( !is_target_distance )
+                    preview.getAugFocus().setUserTouching(true); // S21FE AUG
                 has_saved_zoom = false;
                 if( preview.supportsZoom() ) {
                     int focus_assist = applicationInterface.getFocusAssistPref();
@@ -5742,6 +5769,8 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             public void onStopTrackingTouch(SeekBar seekBar) {
                 if( MyDebug.LOG )
                     Log.d(TAG, "manual focus seekbar: onStopTrackingTouch");
+                if( !is_target_distance )
+                    preview.getAugFocus().setUserTouching(false); // S21FE AUG
                 if( has_saved_zoom && preview.getCameraController() != null ) {
                     if( MyDebug.LOG )
                         Log.d(TAG, "unzoom for focus assist, zoom factor was: " + saved_zoom_factor);
