@@ -9105,7 +9105,7 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
         int [] new_histogram;
         Bitmap new_zebra_stripes_bitmap;
         Bitmap new_focus_peaking_bitmap;
-        Bitmap new_aug_plane; // S21FE AUG focus plane
+        Bitmap new_aug_plane; // S21FE AUG focus edges
         Bitmap preview_bitmap_full_copy;
         // S21FE tap-to-track: tracked subject centre (preview-bitmap pixels) found this frame
         boolean object_track_valid;
@@ -9226,8 +9226,12 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
                     }
                 }
 
-                if( preview.aug_focus.isEnabled() && preview_bitmap != null ) {
-                    Bitmap grid = preview.aug_focus.computePlane(preview_bitmap);
+                if( preview.aug_focus.isEnabled() && preview.aug_focus.wantEdges() && preview_bitmap != null ) {
+                    // S21FE AUG: edges from a frame at twice the small bitmap's resolution, only while focusing
+                    Bitmap frame = textureView.getBitmap(preview_bitmap.getWidth() * 2, preview_bitmap.getHeight() * 2);
+                    Bitmap grid = frame != null ? preview.aug_focus.computeEdges(frame) : null;
+                    if( frame != null )
+                        frame.recycle();
                     if( grid != null ) {
                         Matrix matrix = new Matrix();
                         matrix.postRotate(-preview.getDisplayRotationDegrees(false));

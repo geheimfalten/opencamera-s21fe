@@ -32,10 +32,10 @@ import java.util.ArrayList;
  *    (and onto faces, once one face has been measured or if the lens reports calibrated
  *    distances), with a haptic tick. Snapping onto the subject resumes following; dragging away
  *    hands control back to the user.
- *  - Schärfeebene: a soft, low-alpha wash over the regions that are currently in focus,
- *    computed on the small preview bitmap. One muted colour only.
+ *  - Schärfe-Kanten: while the user drags the focus slider, the strongest in-focus edges are
+ *    drawn thin in one muted colour from a half-resolution frame, fading out on release.
  *
- *  All public methods except computePlane() run on the UI thread.
+ *  All public methods except wantEdges() and computeEdges() run on the UI thread.
  */
 public class AugFocus {
     private static final String TAG = "AugFocus";
@@ -45,7 +45,7 @@ public class AugFocus {
     private static final float FOLLOW_DEADBAND = 0.012f; // fraction of the focus range
     private static final int FOLLOW_RAMP_MS = 900;       // full-range travel time while following
     private static final long MEASURE_TIMEOUT_MS = 1800;
-    private static final int PLANE_CELL = 6;             // preview-bitmap pixels per plane cell
+    private static final long EDGES_FADE_MS = 700;      // edge overlay fade-out after the slider is released
     public static final int PLANE_COLOR = 0xffa8dcea;    // muted light cyan
 
     private enum Subject { NONE, OBJECT, FACE }
@@ -78,8 +78,7 @@ public class AugFocus {
     private float last_tap_x, last_tap_y;
 
     // focus plane
-    private float[] plane_grid;
-    private int plane_w, plane_h;
+    private volatile long edges_until;
     private Bitmap plane;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -145,9 +144,6 @@ public class AugFocus {
         d0 = subject_d = smooth_d = -1.0f;
         subject_visible = false;
         preview.getObjectTracker().stop();
-        synchronized(this) {
-            plane_grid = null;
-        }
         if( plane != null ) {
             plane.recycle();
             plane = null;
@@ -352,8 +348,12 @@ public class AugFocus {
 
     public void setUserTouching(boolean touching) {
         this.user_touching = touching;
-        if( !touching )
+        if( touching )
+            setPlane(null); // no stale edges from the last time
+        if( !touching ) {
             snapped = false;
+            edges_until = System.currentTimeMillis() + EDGES_FADE_MS;
+        }
     }
 
     /** True while AUG itself moves the slider, so the slider listener should not re-apply it. */
@@ -430,52 +430,50 @@ public class AugFocus {
         return out;
     }
 
-    // ---------- focus plane (background thread) ----------
+    // ---------- focus edges while focusing (background thread) ----------
 
-    /** Builds the low-resolution focus-plane mask from the small preview bitmap. Runs on the
-     *  preview-bitmap background task. Returns a bitmap in the bitmap's natural orientation. */
-    Bitmap computePlane(Bitmap src) {
+    /** Whether the edge overlay is wanted: only while the user drags the focus slider, plus a
+     *  short fade-out afterwards. Read from the background task. */
+    boolean wantEdges() {
+        return user_touching || System.currentTimeMillis() < edges_until;
+    }
+
+    /** Thin edge mask of the in-focus detail at the given (half-resolution) preview frame: only
+     *  the strongest edges of the frame, one muted colour. Returns a bitmap in the frame's
+     *  natural orientation. */
+    Bitmap computeEdges(Bitmap src) {
         int w = src.getWidth(), h = src.getHeight();
-        int gw = w / PLANE_CELL, gh = h / PLANE_CELL;
-        if( gw < 4 || gh < 4 )
+        if( w < 8 || h < 8 )
             return null;
         int[] px = new int[w * h];
         src.getPixels(px, 0, w, 0, 0, w, h);
-        float[] e = new float[gw * gh];
-        float[] sorted = new float[gw * gh];
-        for(int gy = 0; gy < gh; gy++) {
-            for(int gx = 0; gx < gw; gx++) {
-                float sum = 0;
-                for(int y = gy * PLANE_CELL + 1; y < (gy + 1) * PLANE_CELL - 1 && y < h - 1; y++) {
-                    for(int x = gx * PLANE_CELL + 1; x < (gx + 1) * PLANE_CELL - 1 && x < w - 1; x++) {
-                        int dx = lum(px[y * w + x + 1]) - lum(px[y * w + x - 1]);
-                        int dy = lum(px[(y + 1) * w + x]) - lum(px[(y - 1) * w + x]);
-                        sum += dx * dx + dy * dy;
-                    }
-                }
-                e[gy * gw + gx] = sum;
+        int[] l = new int[w * h];
+        for(int i = 0; i < l.length; i++)
+            l[i] = lum(px[i]);
+        int[] g = new int[w * h];
+        int[] hist = new int[1024];
+        for(int y = 1; y < h - 1; y++) {
+            for(int x = 1; x < w - 1; x++) {
+                int i = y * w + x;
+                int gx = (l[i - w + 1] + 2 * l[i + 1] + l[i + w + 1]) - (l[i - w - 1] + 2 * l[i - 1] + l[i + w - 1]);
+                int gy = (l[i + w - 1] + 2 * l[i + w] + l[i + w + 1]) - (l[i - w - 1] + 2 * l[i - w] + l[i - w + 1]);
+                int m = Math.min(1023, (Math.abs(gx) + Math.abs(gy)) >> 1);
+                g[i] = m;
+                hist[m]++;
             }
         }
-        System.arraycopy(e, 0, sorted, 0, e.length);
-        java.util.Arrays.sort(sorted);
-        float ref = sorted[(int)(sorted.length * 0.95f)];
-        float floor = (PLANE_CELL - 2) * (PLANE_CELL - 2) * 220.0f; // ignore flat or noisy-dark areas
-        int[] out = new int[gw * gh];
-        synchronized(this) {
-            if( plane_grid == null || plane_w != gw || plane_h != gh ) {
-                plane_grid = new float[gw * gh];
-                plane_w = gw;
-                plane_h = gh;
-            }
-            for(int i = 0; i < e.length; i++) {
-                float rel = ref > floor ? e[i] / ref : 0.0f;
-                float a = e[i] < floor ? 0.0f : smoothstep(0.45f, 0.9f, rel);
-                plane_grid[i] += (a - plane_grid[i]) * 0.5f; // calm flicker between frames
-                int alpha = (int)(plane_grid[i] * 255.0f);
-                out[i] = (alpha << 24) | (PLANE_COLOR & 0xffffff);
-            }
+        // threshold: the strongest ~3% of the frame, never below a floor that ignores noise
+        int keep = (w - 2) * (h - 2) * 3 / 100, t = 1023, n = 0;
+        while( t > 0 && (n += hist[t]) < keep )
+            t--;
+        t = Math.max(t, 90);
+        float t2 = t * 1.6f;
+        int rgb = PLANE_COLOR & 0xffffff;
+        for(int i = 0; i < g.length; i++) {
+            float a = g[i] <= t ? 0.0f : Math.min(1.0f, (g[i] - t) / (t2 - t));
+            px[i] = ((int)(a * 230.0f) << 24) | rgb;
         }
-        return Bitmap.createBitmap(out, gw, gh, Bitmap.Config.ARGB_8888);
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }
 
     private static int lum(int c) {
@@ -494,12 +492,15 @@ public class AugFocus {
     }
 
     public Bitmap getPlane() {
-        return isEnabled() ? plane : null;
+        return isEnabled() && wantEdges() ? plane : null;
     }
 
-    /** Opacity for the plane: a little stronger while the user is focusing. */
+    /** Opacity of the edge overlay: full while focusing, then fading out. */
     public int getPlaneAlpha() {
-        return user_touching || preview.getFocusDamper().isRunning() ? 110 : 60;
+        if( user_touching )
+            return 255;
+        long left = edges_until - System.currentTimeMillis();
+        return (int)Math.max(0, Math.min(255, 255 * left / (float)EDGES_FADE_MS));
     }
 
     // ---------- on-screen marker ----------

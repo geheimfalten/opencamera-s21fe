@@ -3137,7 +3137,7 @@ public class DrawPreview {
                 canvas.drawBitmap(zebra_stripes_bitmap, last_image_matrix, p);
             }
 
-            // S21FE AUG: soft focus-plane wash, one muted colour, drawn filtered so the coarse grid looks smooth
+            // S21FE AUG: thin in-focus edges in one muted colour, only while focusing
             Bitmap aug_plane = preview.getAugFocus().getPlane();
             if( aug_plane != null && !aug_plane.isRecycled() ) {
                 setLastImageMatrix(canvas, aug_plane, 0, false);
