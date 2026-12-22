@@ -1279,6 +1279,8 @@ public class MyApplicationInterface extends BasicApplicationInterface {
     }
 
     public boolean getAutoStabilisePref() {
+        if( main_activity.isCleanUI() )
+            return false; // S21FE: cut - auto-level re-renders the image (would double-compress)
         boolean auto_stabilise = sharedPreferences.getBoolean(PreferenceKeys.AutoStabilisePreferenceKey, false);
         return auto_stabilise && main_activity.supportsAutoStabilise();
     }
@@ -1301,6 +1303,8 @@ public class MyApplicationInterface extends BasicApplicationInterface {
     }
 
     public String getStampPref() {
+        if( main_activity.isCleanUI() )
+            return "preference_stamp_no"; // S21FE: cut - a burned-in stamp re-renders the image (would double-compress)
         return sharedPreferences.getString(PreferenceKeys.StampPreferenceKey, "preference_stamp_no");
     }
 
@@ -1325,6 +1329,8 @@ public class MyApplicationInterface extends BasicApplicationInterface {
     }
 
     public String getTextStampPref() {
+        if( main_activity.isCleanUI() )
+            return ""; // S21FE: cut - a burned-in text stamp re-renders the image (would double-compress)
         return sharedPreferences.getString(PreferenceKeys.TextStampPreferenceKey, "");
     }
 
