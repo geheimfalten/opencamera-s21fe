@@ -1423,7 +1423,24 @@ public class MainUI {
                     switchVideoButton.setVisibility(View.GONE);
                     exposureButton.setVisibility(View.GONE);
                     popupButton.setVisibility(View.GONE);
+                    onScreenIcons.updateOnScreenIcons(); // refresh icon drawables (e.g. flash state) before hiding the row
                     onScreenIcons.setVisibility(View.GONE, View.GONE);
+                    // S21FE: keep a flash icon in the clean UI (photo: off/auto/on; video: torch/flashlight)
+                    View flashButton = main_activity.findViewById(R.id.cycle_flash);
+                    if( flashButton != null )
+                        flashButton.setVisibility(main_activity.getPreview().supportsFlash() ? visibility : View.GONE);
+                    // S21FE: remove the zoom slider (pinch-to-zoom still works)
+                    View zoomSeekbar = main_activity.findViewById(R.id.zoom_seekbar);
+                    if( zoomSeekbar != null )
+                        zoomSeekbar.setVisibility(View.GONE);
+                    // S21FE: smaller top icons
+                    final float icon_scale = 0.72f;
+                    settingsButton.setScaleX(icon_scale);
+                    settingsButton.setScaleY(icon_scale);
+                    if( flashButton != null ) {
+                        flashButton.setScaleX(icon_scale);
+                        flashButton.setScaleY(icon_scale);
+                    }
                     View modeSwitch = main_activity.findViewById(R.id.clean_mode_switch);
                     if( modeSwitch != null ) {
                         modeSwitch.setVisibility(visibility);
@@ -1431,6 +1448,13 @@ public class MainUI {
                     }
                 }
                 else {
+                    settingsButton.setScaleX(1.0f);
+                    settingsButton.setScaleY(1.0f);
+                    View flashButton = main_activity.findViewById(R.id.cycle_flash);
+                    if( flashButton != null ) {
+                        flashButton.setScaleX(1.0f);
+                        flashButton.setScaleY(1.0f);
+                    }
                     View modeSwitch = main_activity.findViewById(R.id.clean_mode_switch);
                     if( modeSwitch != null )
                         modeSwitch.setVisibility(View.GONE);
