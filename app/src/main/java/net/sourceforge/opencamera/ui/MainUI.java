@@ -1421,7 +1421,10 @@ public class MainUI {
                     switchCameraButton.setVisibility(View.GONE);
                     switchMultiCameraButton.setVisibility(View.GONE);
                     switchVideoButton.setVisibility(View.GONE);
-                    exposureButton.setVisibility(View.GONE);
+                    // S21FE: in Pro mode, reuse Open Camera's exposure controls (EV / ISO / shutter
+                    // speed, each with built-in auto/manual). Hidden in Auto mode.
+                    boolean show_exposure = main_activity.isCleanUIPro() && main_activity.supportsExposureButton();
+                    exposureButton.setVisibility(show_exposure ? visibility : View.GONE);
                     popupButton.setVisibility(View.GONE);
                     onScreenIcons.updateOnScreenIcons(); // refresh icon drawables (e.g. flash state) before hiding the row
                     onScreenIcons.setVisibility(View.GONE, View.GONE);
@@ -1441,6 +1444,8 @@ public class MainUI {
                         flashButton.setScaleX(icon_scale);
                         flashButton.setScaleY(icon_scale);
                     }
+                    exposureButton.setScaleX(icon_scale);
+                    exposureButton.setScaleY(icon_scale);
                     View modeSwitch = main_activity.findViewById(R.id.clean_mode_switch);
                     if( modeSwitch != null ) {
                         modeSwitch.setVisibility(visibility);
@@ -1450,6 +1455,8 @@ public class MainUI {
                 else {
                     settingsButton.setScaleX(1.0f);
                     settingsButton.setScaleY(1.0f);
+                    exposureButton.setScaleX(1.0f);
+                    exposureButton.setScaleY(1.0f);
                     View flashButton = main_activity.findViewById(R.id.cycle_flash);
                     if( flashButton != null ) {
                         flashButton.setScaleX(1.0f);
