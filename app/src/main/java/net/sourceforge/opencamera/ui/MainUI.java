@@ -1451,6 +1451,12 @@ public class MainUI {
                         modeSwitch.setVisibility(visibility);
                         ((android.widget.TextView)modeSwitch).setText(main_activity.getCleanUIModeLabel());
                     }
+                    // S21FE: capture-tier switch (RAW / 85% full res / 65% smaller) - hidden while recording video
+                    View captureMode = main_activity.findViewById(R.id.clean_capture_mode);
+                    if( captureMode != null ) {
+                        captureMode.setVisibility(main_activity.getPreview().isVideo() ? View.GONE : visibility);
+                        ((android.widget.TextView)captureMode).setText(main_activity.getCaptureModeLabel());
+                    }
                 }
                 else {
                     settingsButton.setScaleX(1.0f);
@@ -1465,6 +1471,9 @@ public class MainUI {
                     View modeSwitch = main_activity.findViewById(R.id.clean_mode_switch);
                     if( modeSwitch != null )
                         modeSwitch.setVisibility(View.GONE);
+                    View captureMode = main_activity.findViewById(R.id.clean_capture_mode);
+                    if( captureMode != null )
+                        captureMode.setVisibility(View.GONE);
                 }
             }
         });

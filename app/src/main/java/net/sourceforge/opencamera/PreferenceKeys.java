@@ -135,6 +135,7 @@ public class PreferenceKeys {
     public static final String CleanUIPreferenceKey = "preference_clean_ui"; // S21FE minimal clean-slate camera UI (Auto/Pro); default on
     public static final String CleanUIModePreferenceKey = "preference_clean_ui_mode"; // "auto" or "pro"
     public static final String MozJpegPreferenceKey = "preference_mozjpeg"; // lossless mozjpeg re-optimization of JPEGs; default on
+    public static final String CaptureModePreferenceKey = "preference_capture_mode"; // S21FE clean-UI capture tier: "quality" (85% max res), "size" (65% lower res) or "raw"
 
     public static final String AutoStabilisePreferenceKey = "preference_auto_stabilise";
 

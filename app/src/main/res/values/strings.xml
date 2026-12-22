@@ -1123,6 +1123,7 @@
     <string name="preference_tracking_af">Tracking autofocus (faces)</string>
     <string name="preference_tracking_af_summary">Keep focus locked onto the largest detected face and follow it smoothly as it moves - great for filming people. Enables face detection; works best with an auto/continuous focus mode.</string>
     <string name="clean_mode_switch">Switch between Auto and Pro mode</string>
+    <string name="clean_capture_mode">Switch capture quality: RAW, full-resolution JPG, or smaller JPG</string>
     <string name="preference_mozjpeg">Efficient JPG (mozjpeg)</string>
     <string name="preference_mozjpeg_summary">Losslessly re-compress JPG photos with mozjpeg (optimized tables + progressive) - smaller files, identical image quality, stays a normal .jpg. Only applies to JPEG output.</string>
     <string name="preference_clean_ui">Clean S21FE camera interface</string>

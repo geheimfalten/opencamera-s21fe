@@ -845,6 +845,113 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         }
     }
 
+    /** S21FE clean-UI capture tier: "quality" (85% at max resolution), "size" (65% at a lower
+     *  resolution) or "raw" (uncompressed DNG). */
+    public String getCaptureMode() {
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        return sharedPreferences.getString(PreferenceKeys.CaptureModePreferenceKey, "quality");
+    }
+
+    public String getCaptureModeLabel() {
+        switch( getCaptureMode() ) {
+            case "raw": return "RAW";
+            case "size": return "65%";
+            default: return "85%";
+        }
+    }
+
+    public void updateCaptureModeLabel() {
+        TextView label = findViewById(R.id.clean_capture_mode);
+        if( label != null )
+            label.setText(getCaptureModeLabel());
+    }
+
+    /** S21FE: user tapped the capture-tier icon - cycle quality -> size -> raw (raw only if
+     *  supported) and apply it. */
+    public void clickedCaptureMode(View view) {
+        if( MyDebug.LOG )
+            Log.d(TAG, "clickedCaptureMode");
+        String mode = getCaptureMode();
+        String next;
+        boolean raw_ok = preview != null && preview.supportsRaw();
+        if( mode.equals("quality") )
+            next = "size";
+        else if( mode.equals("size") )
+            next = raw_ok ? "raw" : "quality";
+        else
+            next = "quality";
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        sharedPreferences.edit().putString(PreferenceKeys.CaptureModePreferenceKey, next).apply();
+        updateCaptureModeLabel();
+        applyCaptureMode();
+    }
+
+    /** S21FE: write the raw/quality/resolution preferences for the current capture tier, then
+     *  reconfigure the camera. */
+    public void applyCaptureMode() {
+        if( preview == null )
+            return;
+        String mode = getCaptureMode();
+        boolean raw = mode.equals("raw") && preview.supportsRaw();
+        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        SharedPreferences.Editor editor = sharedPreferences.edit();
+        if( raw ) {
+            editor.putString(PreferenceKeys.RawPreferenceKey, "preference_raw_only");
+        }
+        else {
+            editor.putString(PreferenceKeys.RawPreferenceKey, "preference_raw_no");
+            editor.putString(PreferenceKeys.QualityPreferenceKey, mode.equals("size") ? "65" : "85");
+        }
+        editor.apply();
+        if( !raw ) {
+            java.util.List<net.sourceforge.opencamera.cameracontroller.CameraController.Size> sizes = preview.getSupportedPictureSizes(false);
+            net.sourceforge.opencamera.cameracontroller.CameraController.Size chosen =
+                    mode.equals("size") ? pickLowerResolution(sizes) : pickMaxResolution(sizes);
+            if( chosen != null )
+                applicationInterface.setCameraResolutionPref(chosen.width, chosen.height);
+        }
+        updateForSettings(true);
+    }
+
+    private net.sourceforge.opencamera.cameracontroller.CameraController.Size pickMaxResolution(java.util.List<net.sourceforge.opencamera.cameracontroller.CameraController.Size> sizes) {
+        if( sizes == null )
+            return null;
+        net.sourceforge.opencamera.cameracontroller.CameraController.Size best = null;
+        long best_area = -1;
+        for(net.sourceforge.opencamera.cameracontroller.CameraController.Size s : sizes) {
+            long area = (long)s.width * s.height;
+            if( area > best_area ) { best_area = area; best = s; }
+        }
+        return best;
+    }
+
+    /** Pick a sensible lower resolution for "size" mode: the largest supported size at or below a
+     *  quarter of the maximum area (falls back to the smallest if none). */
+    private net.sourceforge.opencamera.cameracontroller.CameraController.Size pickLowerResolution(java.util.List<net.sourceforge.opencamera.cameracontroller.CameraController.Size> sizes) {
+        if( sizes == null || sizes.isEmpty() )
+            return null;
+        long max_area = 0;
+        for(net.sourceforge.opencamera.cameracontroller.CameraController.Size s : sizes) {
+            long area = (long)s.width * s.height;
+            if( area > max_area ) max_area = area;
+        }
+        long target = max_area / 4;
+        net.sourceforge.opencamera.cameracontroller.CameraController.Size best = null;
+        long best_area = -1;
+        for(net.sourceforge.opencamera.cameracontroller.CameraController.Size s : sizes) {
+            long area = (long)s.width * s.height;
+            if( area <= target && area > best_area ) { best_area = area; best = s; }
+        }
+        if( best == null ) {
+            long min_area = Long.MAX_VALUE;
+            for(net.sourceforge.opencamera.cameracontroller.CameraController.Size s : sizes) {
+                long area = (long)s.width * s.height;
+                if( area < min_area ) { min_area = area; best = s; }
+            }
+        }
+        return best;
+    }
+
     /** S21FE: called when the shutter has been held for 1 second - start video recording,
      *  switching into video mode first if needed. A tap on the shutter while recording stops it. */
     private void startVideoHold() {
@@ -5636,6 +5743,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         // camera is set up.
         if( isCleanUI() ) {
             updateCleanModeSwitchLabel();
+            updateCaptureModeLabel();
             applyCleanUIMode();
         }
     }

@@ -643,6 +643,33 @@
         android:importantForAccessibility="no"
         />
 
+    <!-- S21FE clean UI: capture tier switch (RAW / 85% full res / 65% smaller) -->
+    <TextView
+        android:id="@+id/clean_capture_mode"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentLeft="true"
+        android:layout_marginTop="24dp"
+        android:layout_marginStart="24dp"
+        android:layout_marginLeft="24dp"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:text="85%"
+        android:textColor="#FFFFFFFF"
+        android:textSize="16sp"
+        android:shadowColor="#FF000000"
+        android:shadowDx="0"
+        android:shadowDy="0"
+        android:shadowRadius="6"
+        android:contentDescription="@string/clean_capture_mode"
+        android:visibility="gone"
+        android:onClick="clickedCaptureMode"
+        />
+
     <!-- S21FE clean UI: Auto/PRO mode switch -->
     <TextView
         android:id="@+id/clean_mode_switch"
