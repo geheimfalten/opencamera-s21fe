@@ -27,3 +27,9 @@ uninstall.bat
 
 # native build
 .cxx/
+
+# S21FE: unrelated projects that live in this working directory - never commit them here
+/Dokumentation.md
+/KitKat-Fotoeditor.html
+/android/
+/quelle/
