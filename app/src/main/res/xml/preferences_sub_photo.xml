@@ -83,6 +83,13 @@
         android:defaultValue="true"
         />
 
+    <SwitchPreference
+        android:key="preference_mozjpeg"
+        android:title="@string/preference_mozjpeg"
+        android:summary="@string/preference_mozjpeg_summary"
+        android:defaultValue="true"
+        />
+
     <ListPreference
         android:key="preference_image_format"
         android:title="@string/preference_image_format"

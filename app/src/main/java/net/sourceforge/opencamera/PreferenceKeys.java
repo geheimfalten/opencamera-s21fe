@@ -134,6 +134,7 @@ public class PreferenceKeys {
     public static final String TapToTrackPreferenceKey = "preference_tap_to_track"; // Magic-Lantern-style tap-to-track: follow a tapped subject via patch matching
     public static final String CleanUIPreferenceKey = "preference_clean_ui"; // S21FE minimal clean-slate camera UI (Auto/Pro); default on
     public static final String CleanUIModePreferenceKey = "preference_clean_ui_mode"; // "auto" or "pro"
+    public static final String MozJpegPreferenceKey = "preference_mozjpeg"; // lossless mozjpeg re-optimization of JPEGs; default on
 
     public static final String AutoStabilisePreferenceKey = "preference_auto_stabilise";
 

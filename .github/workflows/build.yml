@@ -31,9 +31,9 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          # Don't request the obsolete "tools" package; AGP downloads the
-          # required platform/build-tools automatically (licenses accepted here).
-          packages: ''
+          # Install the NDK and CMake needed to build the native mozjpeg library.
+          # AGP downloads the required platform/build-tools automatically.
+          packages: 'ndk;27.2.12479018 cmake;3.22.1'
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew

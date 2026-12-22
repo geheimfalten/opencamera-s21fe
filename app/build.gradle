@@ -15,6 +15,17 @@ android {
         testApplicationId "net.sourceforge.opencamera.test"
         //testInstrumentationRunner "android.test.InstrumentationTestRunner"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        // S21FE: native mozjpeg library for lossless JPEG re-optimization. The S21 FE is arm64;
+        // we build only that ABI to keep the CI build fast.
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DANDROID_STL=c++_static"
+            }
+        }
     }
 
     // S21FE: fixed debug key, so every CI build can update an installed one (the CI runner
@@ -49,6 +60,15 @@ android {
     }
     namespace 'net.sourceforge.opencamera'
     buildFeatures {
+    }
+
+    // S21FE: NDK + CMake for the mozjpeg JNI library (src/main/cpp).
+    ndkVersion "27.2.12479018"
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.22.1"
+        }
     }
     //useLibrary 'android.test.mock'
 }

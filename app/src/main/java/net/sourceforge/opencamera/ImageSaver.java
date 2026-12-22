@@ -2061,12 +2061,24 @@ public class ImageSaver extends Thread {
                             // panorama xmp only supported for JPEG format
                             savePanoramaBitmap(bitmap, compress_format, request.image_quality, request.jpeg_images.size(), outputStream);
                         }
+                        else if( compress_format == Bitmap.CompressFormat.JPEG && MozJpeg.isEnabled(main_activity) ) {
+                            // S21FE: encode to JPEG, then losslessly re-optimize with mozjpeg
+                            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, request.image_quality, baos);
+                            outputStream.write(MozJpeg.optimize(baos.toByteArray()));
+                        }
                         else {
                             bitmap.compress(compress_format, request.image_quality, outputStream);
                         }
                     }
                     else {
-                        outputStream.write(data);
+                        if( request.image_format == Request.ImageFormat.STD && MozJpeg.isEnabled(main_activity) ) {
+                            // S21FE: losslessly re-optimize the hardware JPEG with mozjpeg
+                            outputStream.write(MozJpeg.optimize(data));
+                        }
+                        else {
+                            outputStream.write(data);
+                        }
                     }
                 }
                 finally {
