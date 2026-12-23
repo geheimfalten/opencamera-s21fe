@@ -5544,6 +5544,11 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     }
 
     public boolean supportsExposureButton() {
+        if( isCleanUI() ) {
+            // S21FE clean UI replaces Open Camera's exposure panel with its own EV button + wheels;
+            // returning false here keeps the standard exposure button hidden on every code path
+            return false;
+        }
         if( preview.isVideoHighSpeed() ) {
             // manual ISO/exposure not supported for high speed video mode
             // it's safer not to allow opening the panel at all (otherwise the user could open it, and switch to manual)
@@ -5662,7 +5667,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
             if( preview.supportsZoom() ) {
                 setZoomSeekbar();
 
-                if( sharedPreferences.getBoolean(PreferenceKeys.ShowZoomSliderControlsPreferenceKey, true) ) {
+                if( sharedPreferences.getBoolean(PreferenceKeys.ShowZoomSliderControlsPreferenceKey, true) && !isCleanUI() ) {
                     if( !mainUI.inImmersiveMode() ) {
                         zoomSeekBar.setVisibility(View.VISIBLE);
                     }
@@ -6137,6 +6142,10 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     }
 
     public boolean showManualFocusSeekbar(final boolean is_target_distance) {
+        if( isCleanUI() ) {
+            // S21FE clean UI focuses via the central tapzone (Pro), not a vertical seekbar
+            return false;
+        }
         if( (applicationInterface.getPhotoMode() == MyApplicationInterface.PhotoMode.FocusBracketing) && !preview.isVideo() ) {
             return true; // both seekbars shown in focus bracketing mode
         }
