@@ -802,6 +802,7 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         if( MyDebug.LOG )
             Log.d(TAG, "clickedCleanModeSwitch");
         String new_mode = isCleanUIAug() ? "auto" : isCleanUIPro() ? "aug" : "pro"; // Auto -> PRO -> AUG
+        clean_exposure_panel_open = false; // start each mode with the wheels hidden behind the EV button
         SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
         sharedPreferences.edit().putString(PreferenceKeys.CleanUIModePreferenceKey, new_mode).apply();
         applyCleanUIMode();
@@ -856,6 +857,20 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     // label toggles manual exposure.
 
     private boolean clean_sliders_wired = false;
+    private boolean clean_exposure_panel_open = false; // Pro: the manual wheels are hidden until the EV button opens them
+
+    /** Whether the Pro manual-control wheels are currently revealed (EV button toggles this). */
+    public boolean isCleanExposurePanelOpen() {
+        return clean_exposure_panel_open;
+    }
+
+    /** S21FE: the EV button was tapped - show/hide the Pro manual-control wheels. */
+    public void clickedCleanExposureToggle(View view) {
+        if( MyDebug.LOG )
+            Log.d(TAG, "clickedCleanExposureToggle");
+        clean_exposure_panel_open = !clean_exposure_panel_open;
+        mainUI.showGUI();
+    }
 
     private final CleanSlider.Listener ev_slider_listener = new CleanSlider.Listener() {
         @Override
@@ -913,17 +928,21 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
     private final CleanSlider.Listener wb_slider_listener = new CleanSlider.Listener() {
         @Override
         public void onValue(CleanSlider slider, float frac) {
-            if( preview == null || !preview.supportsWhiteBalanceTemperature() )
+            if( preview == null || preview.getCameraController() == null || !preview.supportsWhiteBalanceTemperature() )
                 return;
-            if( !"manual".equals(applicationInterface.getWhiteBalancePref()) )
-                setCleanManualWhiteBalance(true); // switch to manual WB once
+            // gate on the real camera state, not the (possibly stale) pref: setWhiteBalanceTemperature
+            // only takes effect once AWB is actually off ("manual"), so ensure that first
+            if( !"manual".equals(preview.getCameraController().getWhiteBalance()) )
+                setCleanManualWhiteBalance(true);
             int min = preview.getMinimumWhiteBalanceTemperature(), max = preview.getMaximumWhiteBalanceTemperature();
             preview.setWhiteBalanceTemperature(Math.round(min + frac * (max - min)));
             updateCleanSliders();
         }
         @Override
         public void onLabelTap(CleanSlider slider) {
-            boolean manual = "manual".equals(applicationInterface.getWhiteBalancePref());
+            if( preview == null || preview.getCameraController() == null )
+                return;
+            boolean manual = "manual".equals(preview.getCameraController().getWhiteBalance());
             setCleanManualWhiteBalance(!manual);
             updateCleanSliders();
         }
@@ -937,14 +956,12 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         CleanSlider shutter = findViewById(R.id.clean_shutter);
         CleanSlider iso = findViewById(R.id.clean_iso);
         CleanSlider wb = findViewById(R.id.clean_wb);
-        CleanSlider wb_auto = findViewById(R.id.clean_wb_auto);
-        if( ev == null || shutter == null || iso == null || wb == null || wb_auto == null )
+        if( ev == null || shutter == null || iso == null || wb == null )
             return;
         ev.setListener(ev_slider_listener);
         shutter.setListener(shutter_slider_listener);
         iso.setListener(iso_slider_listener);
         wb.setListener(wb_slider_listener);
-        wb_auto.setListener(wb_slider_listener);
         clean_sliders_wired = true;
     }
 
@@ -1060,19 +1077,16 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
                 shutter.setVisibility(View.GONE);
         }
 
-        boolean wb_manual = "manual".equals(applicationInterface.getWhiteBalancePref());
-        int wb_min = preview.getMinimumWhiteBalanceTemperature(), wb_max = preview.getMaximumWhiteBalanceTemperature();
-        int wb_cur = wb_manual ? camera_controller.getWhiteBalanceTemperature() : applicationInterface.getWhiteBalanceTemperaturePref();
-        if( wb_cur < wb_min ) wb_cur = wb_min;
-        if( wb_cur > wb_max ) wb_cur = wb_max;
-        float wb_f = sliderFrac(wb_cur, wb_min, wb_max);
-        String wb_centre = wb_manual ? ("WB " + wb_cur + "k") : "WB (Auto)";
-        for(int id : new int[]{ R.id.clean_wb, R.id.clean_wb_auto }) {
-            CleanSlider wb = findViewById(id);
-            if( wb == null )
-                continue;
-            if( preview.supportsWhiteBalanceTemperature() )
-                wb.setState(wb_manual, wb_f, wb_min + "k", wb_centre, wb_max + "k");
+        CleanSlider wb = findViewById(R.id.clean_wb);
+        if( wb != null && preview.supportsWhiteBalanceTemperature() ) {
+            boolean wb_manual = "manual".equals(camera_controller.getWhiteBalance());
+            int wb_min = preview.getMinimumWhiteBalanceTemperature(), wb_max = preview.getMaximumWhiteBalanceTemperature();
+            int wb_cur = wb_manual ? camera_controller.getWhiteBalanceTemperature() : applicationInterface.getWhiteBalanceTemperaturePref();
+            if( wb_cur < wb_min ) wb_cur = wb_min;
+            if( wb_cur > wb_max ) wb_cur = wb_max;
+            float wb_f = sliderFrac(wb_cur, wb_min, wb_max);
+            String wb_centre = wb_manual ? ("WB " + wb_cur + "k") : "WB (Auto)";
+            wb.setState(wb_manual, wb_f, wb_min + "k", wb_centre, wb_max + "k");
             // visibility handled by MainUI.showGUI
         }
     }

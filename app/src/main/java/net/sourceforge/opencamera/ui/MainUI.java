@@ -1313,6 +1313,14 @@ public class MainUI {
                     focusSeekBar.setVisibility(visibility);
                 if( main_activity.showManualFocusSeekbar(true) )
                     focusBracketingTargetSeekBar.setVisibility(visibility);
+                // S21FE clean UI: these standard controls are replaced by the clean layout, so never let
+                // this path re-show them over it (was the cause of the EV button/zoom slider reappearing)
+                if( main_activity.isCleanUI() ) {
+                    exposureButton.setVisibility(View.GONE);
+                    zoomSeekBar.setVisibility(View.GONE);
+                    focusSeekBar.setVisibility(View.GONE);
+                    focusBracketingTargetSeekBar.setVisibility(View.GONE);
+                }
                 String pref_immersive_mode = sharedPreferences.getString(PreferenceKeys.ImmersiveModePreferenceKey, "immersive_mode_off");
                 if( pref_immersive_mode.equals("immersive_mode_everything") ) {
                     if( sharedPreferences.getBoolean(PreferenceKeys.ShowTakePhotoPreferenceKey, true) ) {
@@ -1460,17 +1468,21 @@ public class MainUI {
                         captureMode.setVisibility(main_activity.getPreview().isVideo() ? View.GONE : visibility);
                         ((android.widget.TextView)captureMode).setText(main_activity.getCaptureModeLabel());
                     }
-                    // S21FE: slider cluster - EV/Zeit/ISO/WB in Pro & AUG, just WB in Auto; hidden while recording
+                    // S21FE: manual wheels (EV/Zeit/ISO/WB) in Pro & AUG only, behind the EV button;
+                    // the EV button opens/closes them. All hidden while recording video.
                     boolean recording = main_activity.getPreview().isVideoRecording();
                     boolean pro_like = (main_activity.isCleanUIPro() || main_activity.isCleanUIAug()) && !recording;
-                    boolean auto_mode = !main_activity.isCleanUIPro() && !main_activity.isCleanUIAug() && !recording;
+                    boolean panel_open = pro_like && main_activity.isCleanExposurePanelOpen();
                     main_activity.setupCleanSliders();
+                    View exposureToggle = main_activity.findViewById(R.id.clean_exposure_toggle);
+                    if( exposureToggle != null ) {
+                        exposureToggle.setVisibility(pro_like ? visibility : View.GONE);
+                        // highlight the EV button in amber while the wheels are open
+                        ((android.widget.TextView)exposureToggle).setTextColor(panel_open ? 0xFFFFC107 : 0xFFFFFFFF);
+                    }
                     View proSliders = main_activity.findViewById(R.id.clean_pro_sliders);
                     if( proSliders != null )
-                        proSliders.setVisibility(pro_like ? visibility : View.GONE);
-                    View wbAuto = main_activity.findViewById(R.id.clean_wb_auto);
-                    if( wbAuto != null )
-                        wbAuto.setVisibility(auto_mode && main_activity.getPreview().supportsWhiteBalanceTemperature() ? visibility : View.GONE);
+                        proSliders.setVisibility(panel_open ? visibility : View.GONE);
                     main_activity.updateCleanSliders();
                 }
                 else {
@@ -1492,9 +1504,9 @@ public class MainUI {
                     View proSliders = main_activity.findViewById(R.id.clean_pro_sliders);
                     if( proSliders != null )
                         proSliders.setVisibility(View.GONE);
-                    View wbAuto = main_activity.findViewById(R.id.clean_wb_auto);
-                    if( wbAuto != null )
-                        wbAuto.setVisibility(View.GONE);
+                    View exposureToggle = main_activity.findViewById(R.id.clean_exposure_toggle);
+                    if( exposureToggle != null )
+                        exposureToggle.setVisibility(View.GONE);
                 }
             }
         });
