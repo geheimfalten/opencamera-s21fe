@@ -303,6 +303,8 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
     private boolean touch_was_multitouch;
     private float touch_orig_x;
     private float touch_orig_y;
+    private float clean_focus_down_y; // S21FE: Pro-mode manual-focus tapzone drag anchor (view y at ACTION_DOWN)
+    private float clean_focus_down_dist; // S21FE: focus distance (diopters) at ACTION_DOWN
 
     private List<String> supported_flash_values; // our "values" format
     private int current_flash_index = -1; // this is an index into the supported_flash_values array, or -1 if no flash modes available
@@ -691,6 +693,26 @@ public class Preview implements SurfaceHolder.Callback, TextureView.SurfaceTextu
             //multitouch_time = System.currentTimeMillis();
             touch_was_multitouch = true;
             return true;
+        }
+        // S21FE: Pro-mode manual focus via the central tapzone - a single-finger vertical drag ramps
+        // the focus distance (routed through FocusDamper); a plain tap still falls through to tap-to-focus.
+        if( camera_controller != null && getMinimumFocusDistance() > 0.0f && getContext() instanceof net.sourceforge.opencamera.MainActivity ) {
+            net.sourceforge.opencamera.MainActivity clean_ma = (net.sourceforge.opencamera.MainActivity)getContext();
+            if( clean_ma.isCleanUI() && clean_ma.isCleanUIPro() ) {
+                int clean_action = event.getActionMasked();
+                if( clean_action == MotionEvent.ACTION_DOWN ) {
+                    clean_focus_down_y = event.getY();
+                    clean_focus_down_dist = applicationInterface.getFocusDistancePref(false);
+                }
+                else if( clean_action == MotionEvent.ACTION_MOVE ) {
+                    float screen_h = getResources().getDisplayMetrics().heightPixels;
+                    float range = getMinimumFocusDistance();
+                    float dy = clean_focus_down_y - event.getY(); // drag up -> focus nearer
+                    float new_dist = clean_focus_down_dist + (dy / (0.6f * screen_h)) * range;
+                    setFocusDistance(new_dist, false, false);
+                    return true;
+                }
+            }
         }
         if( event.getAction() != MotionEvent.ACTION_UP ) {
             if( event.getAction() == MotionEvent.ACTION_DOWN && event.getPointerCount() == 1 ) {

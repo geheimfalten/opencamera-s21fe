@@ -4,6 +4,7 @@ import net.sourceforge.opencamera.cameracontroller.CameraController;
 import net.sourceforge.opencamera.cameracontroller.CameraControllerManager;
 import net.sourceforge.opencamera.cameracontroller.CameraControllerManager2;
 import net.sourceforge.opencamera.preview.Preview;
+import net.sourceforge.opencamera.ui.CleanSlider;
 import net.sourceforge.opencamera.preview.VideoProfile;
 import net.sourceforge.opencamera.remotecontrol.BluetoothRemoteControl;
 import net.sourceforge.opencamera.ui.DrawPreview;
@@ -807,6 +808,9 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
         updateCleanModeSwitchLabel();
         if( applicationInterface != null && applicationInterface.getDrawPreview() != null )
             applicationInterface.getDrawPreview().updateSettings();
+        // refresh which sliders/overlays are shown for the new mode
+        if( mainUI != null )
+            mainUI.showGUI();
     }
 
     /** S21FE: update the Auto/PRO label text. */
@@ -842,6 +846,234 @@ public class MainActivity extends AppCompatActivity implements PreferenceFragmen
                         ? "focus_mode_continuous_picture" : "focus_mode_auto";
                 preview.updateFocus(target, false, true);
             }
+        }
+    }
+
+    // ===== S21FE clean-UI slider cluster (EV / shutter / ISO / white balance) =====
+    // One unified slider widget (CleanSlider) per parameter; dragging sets the value live via the
+    // existing Preview setters, tapping the centre label toggles that parameter Auto<->Manual (EV
+    // resets to 0). Manual ISO and manual shutter are the same Camera2 state (AE off), so either
+    // label toggles manual exposure.
+
+    private boolean clean_sliders_wired = false;
+
+    private final CleanSlider.Listener ev_slider_listener = new CleanSlider.Listener() {
+        @Override
+        public void onValue(CleanSlider slider, float frac) {
+            if( preview == null || !preview.supportsExposures() )
+                return;
+            int min = preview.getMinimumExposure(), max = preview.getMaximumExposure();
+            preview.setExposure(Math.round(min + frac * (max - min)));
+            updateCleanSliders();
+        }
+        @Override
+        public void onLabelTap(CleanSlider slider) {
+            if( preview == null || !preview.supportsExposures() )
+                return;
+            preview.setExposure(0); // EV has no auto/manual - the label resets compensation to 0
+            updateCleanSliders();
+        }
+    };
+
+    private final CleanSlider.Listener iso_slider_listener = new CleanSlider.Listener() {
+        @Override
+        public void onValue(CleanSlider slider, float frac) {
+            if( preview == null || preview.getCameraController() == null || !preview.supportsISORange() )
+                return;
+            if( !preview.getCameraController().isManualISO() )
+                setCleanManualExposure(true); // enable manual once, keeping the metered shutter
+            int min = preview.getMinimumISO(), max = preview.getMaximumISO();
+            preview.setISO(Math.round(min + frac * (max - min)));
+            updateCleanSliders();
+        }
+        @Override
+        public void onLabelTap(CleanSlider slider) {
+            toggleCleanManualExposure();
+        }
+    };
+
+    private final CleanSlider.Listener shutter_slider_listener = new CleanSlider.Listener() {
+        @Override
+        public void onValue(CleanSlider slider, float frac) {
+            if( preview == null || preview.getCameraController() == null || !preview.supportsExposureTime() )
+                return;
+            if( !preview.getCameraController().isManualISO() )
+                setCleanManualExposure(true); // manual shutter needs AE off (manual ISO); enable once
+            double lmin = Math.log(preview.getMinimumExposureTime());
+            double lmax = Math.log(preview.getMaximumExposureTime());
+            preview.setExposureTime(Math.round(Math.exp(lmin + frac * (lmax - lmin))));
+            updateCleanSliders();
+        }
+        @Override
+        public void onLabelTap(CleanSlider slider) {
+            toggleCleanManualExposure();
+        }
+    };
+
+    private final CleanSlider.Listener wb_slider_listener = new CleanSlider.Listener() {
+        @Override
+        public void onValue(CleanSlider slider, float frac) {
+            if( preview == null || !preview.supportsWhiteBalanceTemperature() )
+                return;
+            if( !"manual".equals(applicationInterface.getWhiteBalancePref()) )
+                setCleanManualWhiteBalance(true); // switch to manual WB once
+            int min = preview.getMinimumWhiteBalanceTemperature(), max = preview.getMaximumWhiteBalanceTemperature();
+            preview.setWhiteBalanceTemperature(Math.round(min + frac * (max - min)));
+            updateCleanSliders();
+        }
+        @Override
+        public void onLabelTap(CleanSlider slider) {
+            boolean manual = "manual".equals(applicationInterface.getWhiteBalancePref());
+            setCleanManualWhiteBalance(!manual);
+            updateCleanSliders();
+        }
+    };
+
+    /** Attach the clean-UI slider listeners once (idempotent). */
+    public void setupCleanSliders() {
+        if( clean_sliders_wired )
+            return;
+        CleanSlider ev = findViewById(R.id.clean_ev);
+        CleanSlider shutter = findViewById(R.id.clean_shutter);
+        CleanSlider iso = findViewById(R.id.clean_iso);
+        CleanSlider wb = findViewById(R.id.clean_wb);
+        CleanSlider wb_auto = findViewById(R.id.clean_wb_auto);
+        if( ev == null || shutter == null || iso == null || wb == null || wb_auto == null )
+            return;
+        ev.setListener(ev_slider_listener);
+        shutter.setListener(shutter_slider_listener);
+        iso.setListener(iso_slider_listener);
+        wb.setListener(wb_slider_listener);
+        wb_auto.setListener(wb_slider_listener);
+        clean_sliders_wired = true;
+    }
+
+    private void toggleCleanManualExposure() {
+        if( preview == null || preview.getCameraController() == null )
+            return;
+        setCleanManualExposure(!preview.getCameraController().isManualISO());
+        updateCleanSliders();
+    }
+
+    /** Switch between auto exposure (AE on) and manual ISO+shutter (AE off), keeping the current
+     *  metered ISO/shutter so brightness doesn't jump. */
+    private void setCleanManualExposure(boolean manual) {
+        CameraController camera_controller = preview == null ? null : preview.getCameraController();
+        if( camera_controller == null )
+            return;
+        if( manual ) {
+            if( preview.supportsISORange() ) {
+                int iso = camera_controller.captureResultHasIso() ? camera_controller.captureResultIso()
+                        : (camera_controller.isManualISO() ? camera_controller.getISO() : preview.getMinimumISO());
+                camera_controller.setManualISO(true, iso);
+                applicationInterface.setISOPref(String.valueOf(camera_controller.getISO()));
+            }
+            if( preview.supportsExposureTime() ) {
+                long t = camera_controller.captureResultHasExposureTime() ? camera_controller.captureResultExposureTime()
+                        : camera_controller.getExposureTime();
+                if( t > 0 )
+                    preview.setExposureTime(t);
+            }
+        }
+        else {
+            camera_controller.setManualISO(false, 0);
+            applicationInterface.setISOPref(CameraController.ISO_DEFAULT);
+        }
+    }
+
+    private void setCleanManualWhiteBalance(boolean manual) {
+        CameraController camera_controller = preview == null ? null : preview.getCameraController();
+        if( camera_controller == null || !preview.supportsWhiteBalanceTemperature() )
+            return;
+        if( manual ) {
+            camera_controller.setWhiteBalance("manual");
+            applicationInterface.setWhiteBalancePref("manual");
+            int t = applicationInterface.getWhiteBalanceTemperaturePref();
+            preview.setWhiteBalanceTemperature(t);
+        }
+        else {
+            camera_controller.setWhiteBalance("auto");
+            applicationInterface.setWhiteBalancePref("auto");
+        }
+    }
+
+    private static float sliderFrac(double cur, double min, double max) {
+        if( max <= min )
+            return 0.5f;
+        float f = (float)((cur - min) / (max - min));
+        return Math.max(0f, Math.min(1f, f));
+    }
+
+    /** Refresh the clean-UI sliders' values and labels from the current camera state. */
+    public void updateCleanSliders() {
+        CameraController camera_controller = preview == null ? null : preview.getCameraController();
+        if( camera_controller == null )
+            return;
+        boolean manual_exposure = camera_controller.isManualISO();
+
+        CleanSlider ev = findViewById(R.id.clean_ev);
+        if( ev != null ) {
+            if( preview.supportsExposures() ) {
+                ev.setVisibility(View.VISIBLE);
+                int min = preview.getMinimumExposure(), max = preview.getMaximumExposure(), cur = preview.getCurrentExposure();
+                // EV compensation only has an effect under auto exposure; dim it when in manual
+                ev.setState(!manual_exposure, sliderFrac(cur, min, max),
+                        preview.getExposureCompensationShortString(min),
+                        "EV " + preview.getExposureCompensationShortString(cur),
+                        preview.getExposureCompensationShortString(max));
+            }
+            else
+                ev.setVisibility(View.GONE);
+        }
+
+        CleanSlider iso = findViewById(R.id.clean_iso);
+        if( iso != null ) {
+            if( preview.supportsISORange() ) {
+                iso.setVisibility(View.VISIBLE);
+                int min = preview.getMinimumISO(), max = preview.getMaximumISO();
+                int cur = manual_exposure ? camera_controller.getISO()
+                        : (camera_controller.captureResultHasIso() ? camera_controller.captureResultIso() : min);
+                iso.setState(manual_exposure, sliderFrac(cur, min, max),
+                        String.valueOf(min), manual_exposure ? ("ISO " + cur) : "ISO (Auto)", String.valueOf(max));
+            }
+            else
+                iso.setVisibility(View.GONE);
+        }
+
+        CleanSlider shutter = findViewById(R.id.clean_shutter);
+        if( shutter != null ) {
+            if( preview.supportsExposureTime() ) {
+                shutter.setVisibility(View.VISIBLE);
+                long min = preview.getMinimumExposureTime(), max = preview.getMaximumExposureTime();
+                long cur = manual_exposure ? camera_controller.getExposureTime()
+                        : (camera_controller.captureResultHasExposureTime() ? camera_controller.captureResultExposureTime() : min);
+                if( cur < min ) cur = min;
+                if( cur > max ) cur = max;
+                float f = (max > min) ? (float)((Math.log(cur) - Math.log(min)) / (Math.log(max) - Math.log(min))) : 0.5f;
+                f = Math.max(0f, Math.min(1f, f));
+                shutter.setState(manual_exposure, f,
+                        preview.getExposureTimeString(min, true),
+                        manual_exposure ? ("Zeit " + preview.getExposureTimeString(cur, true)) : "Zeit (Auto)",
+                        preview.getExposureTimeString(max, true));
+            }
+            else
+                shutter.setVisibility(View.GONE);
+        }
+
+        boolean wb_manual = "manual".equals(applicationInterface.getWhiteBalancePref());
+        int wb_min = preview.getMinimumWhiteBalanceTemperature(), wb_max = preview.getMaximumWhiteBalanceTemperature();
+        int wb_cur = wb_manual ? camera_controller.getWhiteBalanceTemperature() : applicationInterface.getWhiteBalanceTemperaturePref();
+        if( wb_cur < wb_min ) wb_cur = wb_min;
+        if( wb_cur > wb_max ) wb_cur = wb_max;
+        float wb_f = sliderFrac(wb_cur, wb_min, wb_max);
+        String wb_centre = wb_manual ? ("WB " + wb_cur + "k") : "WB (Auto)";
+        for(int id : new int[]{ R.id.clean_wb, R.id.clean_wb_auto }) {
+            CleanSlider wb = findViewById(id);
+            if( wb == null )
+                continue;
+            if( preview.supportsWhiteBalanceTemperature() )
+                wb.setState(wb_manual, wb_f, wb_min + "k", wb_centre, wb_max + "k");
+            // visibility handled by MainUI.showGUI
         }
     }
 

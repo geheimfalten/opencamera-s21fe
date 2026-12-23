@@ -1421,10 +1421,8 @@ public class MainUI {
                     switchCameraButton.setVisibility(View.GONE);
                     switchMultiCameraButton.setVisibility(View.GONE);
                     switchVideoButton.setVisibility(View.GONE);
-                    // S21FE: in Pro mode, reuse Open Camera's exposure controls (EV / ISO / shutter
-                    // speed, each with built-in auto/manual). Hidden in Auto mode.
-                    boolean show_exposure = main_activity.isCleanUIPro() && main_activity.supportsExposureButton();
-                    exposureButton.setVisibility(show_exposure ? visibility : View.GONE);
+                    // S21FE: no exposure button - EV/ISO/shutter are the bottom slider cluster instead
+                    exposureButton.setVisibility(View.GONE);
                     popupButton.setVisibility(View.GONE);
                     onScreenIcons.updateOnScreenIcons(); // refresh icon drawables (e.g. flash state) before hiding the row
                     onScreenIcons.setVisibility(View.GONE, View.GONE);
@@ -1432,10 +1430,17 @@ public class MainUI {
                     View flashButton = main_activity.findViewById(R.id.cycle_flash);
                     if( flashButton != null )
                         flashButton.setVisibility(main_activity.getPreview().supportsFlash() ? visibility : View.GONE);
-                    // S21FE: remove the zoom slider (pinch-to-zoom still works)
+                    // S21FE: remove the zoom slider (pinch-to-zoom still works) and the vertical focus
+                    // sliders (Pro focuses via the central tapzone; they otherwise float and re-layout)
                     View zoomSeekbar = main_activity.findViewById(R.id.zoom_seekbar);
                     if( zoomSeekbar != null )
                         zoomSeekbar.setVisibility(View.GONE);
+                    View focusSeekbar = main_activity.findViewById(R.id.focus_seekbar);
+                    if( focusSeekbar != null )
+                        focusSeekbar.setVisibility(View.GONE);
+                    View focusBracketingSeekbar = main_activity.findViewById(R.id.focus_bracketing_target_seekbar);
+                    if( focusBracketingSeekbar != null )
+                        focusBracketingSeekbar.setVisibility(View.GONE);
                     // S21FE: smaller top icons
                     final float icon_scale = 0.72f;
                     settingsButton.setScaleX(icon_scale);
@@ -1444,8 +1449,6 @@ public class MainUI {
                         flashButton.setScaleX(icon_scale);
                         flashButton.setScaleY(icon_scale);
                     }
-                    exposureButton.setScaleX(icon_scale);
-                    exposureButton.setScaleY(icon_scale);
                     View modeSwitch = main_activity.findViewById(R.id.clean_mode_switch);
                     if( modeSwitch != null ) {
                         modeSwitch.setVisibility(visibility);
@@ -1457,6 +1460,18 @@ public class MainUI {
                         captureMode.setVisibility(main_activity.getPreview().isVideo() ? View.GONE : visibility);
                         ((android.widget.TextView)captureMode).setText(main_activity.getCaptureModeLabel());
                     }
+                    // S21FE: slider cluster - EV/Zeit/ISO/WB in Pro & AUG, just WB in Auto; hidden while recording
+                    boolean recording = main_activity.getPreview().isVideoRecording();
+                    boolean pro_like = (main_activity.isCleanUIPro() || main_activity.isCleanUIAug()) && !recording;
+                    boolean auto_mode = !main_activity.isCleanUIPro() && !main_activity.isCleanUIAug() && !recording;
+                    main_activity.setupCleanSliders();
+                    View proSliders = main_activity.findViewById(R.id.clean_pro_sliders);
+                    if( proSliders != null )
+                        proSliders.setVisibility(pro_like ? visibility : View.GONE);
+                    View wbAuto = main_activity.findViewById(R.id.clean_wb_auto);
+                    if( wbAuto != null )
+                        wbAuto.setVisibility(auto_mode && main_activity.getPreview().supportsWhiteBalanceTemperature() ? visibility : View.GONE);
+                    main_activity.updateCleanSliders();
                 }
                 else {
                     settingsButton.setScaleX(1.0f);
@@ -1474,6 +1489,12 @@ public class MainUI {
                     View captureMode = main_activity.findViewById(R.id.clean_capture_mode);
                     if( captureMode != null )
                         captureMode.setVisibility(View.GONE);
+                    View proSliders = main_activity.findViewById(R.id.clean_pro_sliders);
+                    if( proSliders != null )
+                        proSliders.setVisibility(View.GONE);
+                    View wbAuto = main_activity.findViewById(R.id.clean_wb_auto);
+                    if( wbAuto != null )
+                        wbAuto.setVisibility(View.GONE);
                 }
             }
         });

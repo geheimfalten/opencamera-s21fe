@@ -684,6 +684,18 @@ public class DrawPreview {
         show_zoom_pref = sharedPreferences.getBoolean(PreferenceKeys.ShowZoomPreferenceKey, true);
         show_battery_pref = sharedPreferences.getBoolean(PreferenceKeys.ShowBatteryPreferenceKey, true);
 
+        // S21FE clean UI: suppress Open Camera's on-screen info HUD (time, camera id, free memory,
+        // ISO/shutter, battery, zoom) - the mockup is fully clean and the live ISO/shutter now live
+        // in the Pro sliders.
+        if( main_activity.isCleanUI() ) {
+            show_time_pref = false;
+            show_camera_id_pref = false;
+            show_free_memory_pref = false;
+            show_iso_pref = false;
+            show_battery_pref = false;
+            show_zoom_pref = false;
+        }
+
         show_angle_pref = sharedPreferences.getBoolean(PreferenceKeys.ShowAnglePreferenceKey, false);
         String angle_highlight_color = sharedPreferences.getString(PreferenceKeys.ShowAngleHighlightColorPreferenceKey, "#14e715");
         angle_highlight_color_pref = Color.parseColor(angle_highlight_color);
@@ -2907,8 +2919,8 @@ public class DrawPreview {
         float cx = canvas.getWidth()/2.0f;
         float cy = canvas.getHeight()/2.0f;
         float scale = getContext().getResources().getDisplayMetrics().density;
-        float half = 42 * scale;
-        float len = 16 * scale;
+        float half = 26 * scale;
+        float len = 10 * scale;
         p.setStyle(Paint.Style.STROKE);
         p.setColor(Color.WHITE);
         p.setStrokeWidth(2.0f * scale);
